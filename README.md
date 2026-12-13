@@ -42,10 +42,15 @@ The whole city's raw data is too large to commit, so `city/SOURCES.json` pins it
 
 ```sh
 uv run --extra city ponderosa fetch --area city.json    # -> build/fort-collins-raw/, about 870 MB
+uv run --extra city --group lidar ponderosa lidar --area city.json    # 16 lidar squares, about 270 MB (14 GB downloaded)
 uv run --extra city ponderosa verify --area city.json
 uv run --extra city ponderosa build --area city.json    # -> build/fort-collins/; --resume keeps finished tiles
 ./build/app/ponderosa --tiles build/fort-collins
 ```
+
+`lidar` grids USGS 3DEP lidar over the city in 5 km squares, the newest survey wherever it saw anything (surveys
+flown in 2013, 2020 and 2021 cover Fort Collins), so every building's height and roof are measured where a survey saw
+it. Like the rest of the city's raw data, the squares are pinned by hash in `city/SOURCES.json` and not committed.
 
 `city.json` names an OSM boundary relation, and the tiles are the ones within its margin, so the grid is not a
 rectangle. Only the tags the build reads are taken from the regional extract, so names and addresses do not reach a

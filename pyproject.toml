@@ -3,16 +3,17 @@ name = "ponderosa"
 version = "0.1.0"
 description = "Open map and elevation data as streamed 3D tiles, rendered with Strata"
 requires-python = ">=3.12,<3.13"
-dependencies = ["streetkit @ git+https://github.com/Preponderous-Software/streetkit@b461d50c836da22f9c551cd29c7f220530c07567"]
+dependencies = ["streetkit @ git+https://github.com/Preponderous-Software/streetkit@f9e79f0e44d021cee30678d083f76cff298e7993"]
 
 [project.optional-dependencies]
-city = ["streetkit[city] @ git+https://github.com/Preponderous-Software/streetkit@b461d50c836da22f9c551cd29c7f220530c07567"]
+city = ["streetkit[city] @ git+https://github.com/Preponderous-Software/streetkit@f9e79f0e44d021cee30678d083f76cff298e7993"]
 
 [project.scripts]
 ponderosa = "streetkit.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "pillow>=10"]
+lidar = ["laspy[lazrs]>=2.5"]   # only for `ponderosa lidar`
 
 [build-system]
 requires = ["hatchling"]
