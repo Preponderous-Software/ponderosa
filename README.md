@@ -4,7 +4,9 @@ Walk or fly through all of Fort Collins in 3D, built only from open map, elevati
 height and roof shape come from USGS lidar wherever a survey saw it.
 
 **[Download it for Windows](https://github.com/Preponderous-Software/ponderosa/releases/latest/download/ponderosa-fort-collins-windows.zip)**:
-unzip it and double-click `ponderosa.exe`. It needs a graphics card with OpenGL 4.5. Prefer the browser? [Old Town
+unzip it (it will not run from inside the zip), then double-click `ponderosa.exe`. Windows may say "Windows
+protected your PC" because the program is not code-signed: choose **More info**, then **Run anyway**. Nothing is sent
+anywhere. It needs a graphics card with OpenGL 4.5. Prefer the browser? [Old Town
 Walk](https://old-town-walk.play.danielstephenson.dev) is a smaller walk through Old Town that runs in one, with touch
 controls.
 
@@ -49,8 +51,8 @@ Press **H** in the window to see the controls at any time.
 Flying stops at the edge of the overview, up to 400 m above the ground, and you can only land where there are tiles.
 A longer view costs frames, and the panel in the corner shows the frame rate as you change it.
 
-Speed, view, sensitivity, field of view and the panel are remembered between runs, in `ponderosa/settings.txt` under
-your user configuration folder. `ponderosa --help` lists the command-line
+Speed, view, sensitivity, field of view and the panel are remembered between runs, in `%APPDATA%\ponderosa\settings.txt` on Windows
+(`~/.config/ponderosa/settings.txt` elsewhere). `ponderosa --help` lists the command-line
 options.
 
 ## Building it
