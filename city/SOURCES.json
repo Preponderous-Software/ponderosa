@@ -108,5 +108,85 @@
   "url": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?bbox=500000%2C4495000%2C505000%2C4500000&bboxSR=32613&imageSR=32613&size=2500%2C2500&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&noDataInterpretation=esriNoDataMatchAny&f=image",
   "sha256": "26fa484965692a0e6230b6b5ea84753931c50c960d9904108e52012a40afa368",
   "bytes": 26218721
+ },
+ "lidar-100-896.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "1a4976a97859c2efdf7f4431638ba325b0375cf385a4e0ba197d0aeab5f185f4",
+  "bytes": 7478801
+ },
+ "lidar-100-897.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "fcbf7bdd3a01d690823d78237e20626c94aa053dfe4be2cbb8229d545586a623",
+  "bytes": 7011580
+ },
+ "lidar-100-898.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "d8b2a66494ded8724706eb645a05e8d163367afba401c6b768e20fc31ab08751",
+  "bytes": 10750739
+ },
+ "lidar-100-899.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CO_NWCO_2_2020/ept.json https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "cc3365aa82ad625a116a6b51d1f80035209a79de1f5d678e1d581e7dfa251168",
+  "bytes": 2615712
+ },
+ "lidar-97-895.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CO_CameronPkFire_1_2021/ept.json https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "2df10f6ba8959b0fe1e35fd1634eb5ac402fdd2e2d93a0d0f982040722700cb1",
+  "bytes": 2656686
+ },
+ "lidar-97-896.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CO_CameronPkFire_1_2021/ept.json https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "7809e55993d5e86228888dd43ba290305da31f7d01125cb81b0f025efa803afb",
+  "bytes": 10981540
+ },
+ "lidar-97-897.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "12233bc4126faebe978145d5918b81f4872eeacb20d0406cae4139ae4bab73ff",
+  "bytes": 18735790
+ },
+ "lidar-97-898.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "08937b20b5e348ea8407c4d237310afcbde7439f48511a8aa5b2aa9d0607f369",
+  "bytes": 19981567
+ },
+ "lidar-98-896.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CO_CameronPkFire_1_2021/ept.json https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "b30ec2a03097993e23cac6dfeabbfad04b0a35d9984f14f33c1540d5767e9383",
+  "bytes": 23982347
+ },
+ "lidar-98-897.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "f1677ce7c16e496aa6bf36524b325cd9470b2294d046b6a8e653711e0c14c293",
+  "bytes": 33794949
+ },
+ "lidar-98-898.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "47e61462803f08cf6c3e0c48a426e93de562213807d51b2959964667b8e17955",
+  "bytes": 34805844
+ },
+ "lidar-98-899.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "7a286cbd4cac31d650a9b9767a67f70de7cda4de8ef5d07008152733d0979438",
+  "bytes": 12780919
+ },
+ "lidar-99-896.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "541bcf49b7a15c505e4f618bc95775293c75145fec1f51e8ca2f873611072137",
+  "bytes": 22709717
+ },
+ "lidar-99-897.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "ffb94fef6e93bbb51bb0cb74f2b9179be77428d0ba3609975d82a89b88d30018",
+  "bytes": 28719345
+ },
+ "lidar-99-898.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "37670febdb7787233ad8c516bb6f203b7688dcb6cccdd45ceed078f3561b5f7e",
+  "bytes": 26187786
+ },
+ "lidar-99-899.tif": {
+  "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CO_NWCO_2_2020/ept.json https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CO_SoPlatteRiver_Lot2a_2013_LAS_2015/ept.json",
+  "sha256": "39b795f69e8e86a32d8f8c13cc0f5d72f18fda5518dc94744f9336c3183d9a0d",
+  "bytes": 16693910
  }
 }
