@@ -1,0 +1,37 @@
+# Pushing a bare version tag (0.1.0, no "v") builds the Windows program with the Old Town sample and attaches it to a
+# release. The whole city is too large to build here: its download is assembled from this zip's program and a local
+# city build with tools/package_zip.py, then uploaded by hand (see docs/RELEASING.md).
+name: Release
+
+on:
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Build and attach the Windows download
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Build the tiles and the viewer
+        run: |
+          uv run --python 3.12 ponderosa verify
+          if ($LASTEXITCODE) { exit 1 }   # PowerShell fails a step only on its last command
+          uv run --python 3.12 ponderosa build
+          cmake -S . -B build/app
+          cmake --build build/app --config Release --parallel --target ponderosa
+      - name: The program needs no runtime and names no debug path
+        run: uv run --python 3.12 --with pefile python tools/check_exe.py build\app\Release\ponderosa.exe
+      - name: Assemble the download
+        run: uv run --python 3.12 python tools/package_zip.py build\app\Release\ponderosa.exe build\tiles ponderosa-old-town-sample-windows.zip
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$env:GITHUB_REF_NAME" *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create "$env:GITHUB_REF_NAME" --title "$env:GITHUB_REF_NAME" --notes "Windows download." }
+          gh release upload "$env:GITHUB_REF_NAME" ponderosa-old-town-sample-windows.zip --clobber
