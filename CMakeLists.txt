@@ -6,6 +6,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
+# A release needs no Visual C++ runtime installed, and names no folder on the machine that built it.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+if(MSVC)
+  file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}" _source_dir)
+  add_compile_options("/d1trimfile:${_source_dir}")
+else()
+  add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.)
+endif()
 
 # Strata, pinned to a full commit SHA (see strata.ref). Not cached, so a new ref reaches an existing build.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/strata.ref" _strata_ref)
@@ -37,7 +45,6 @@ target_link_libraries(ponderosa_tiles INTERFACE streetkit::streetkit)
 
 add_executable(ponderosa app/main.cpp)
 target_link_libraries(ponderosa PRIVATE ponderosa_tiles strata::static)
-target_compile_definitions(ponderosa PRIVATE PONDEROSA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 if(NOT MSVC)
   target_compile_options(ponderosa PRIVATE -Wall -Wextra)
 endif()

@@ -1,11 +1,16 @@
-# ponderosa
+# Ponderosa
 
-A walkable 3D map made only from open map and elevation data, rendered with
-[Strata](https://github.com/Preponderous-Software/strata). `ponderosa` is the project name.
+Walk or fly through all of Fort Collins in 3D, built only from open map, elevation and lidar data. Every building's
+height and roof shape come from USGS lidar wherever a survey saw it.
 
-It covers all of Fort Collins, in 500 m tiles that load and unload as you walk or fly, over a coarse overview of the
-whole city. The repository also holds a small sample, 2 km by 2 km of Old Town, which is what the tests build. The
-same tile format is meant to carry a county and then the state.
+**[Download it for Windows](https://github.com/Preponderous-Software/ponderosa/releases/latest/download/ponderosa-fort-collins-windows.zip)**:
+unzip it and double-click `ponderosa.exe`. It needs a graphics card with OpenGL 4.5. Prefer the browser? [Old Town
+Walk](https://old-town-walk.play.danielstephenson.dev) is a smaller walk through Old Town that runs in one, with touch
+controls.
+
+The city loads in 500 m tiles as you walk or fly, over a coarse overview of the whole city. The repository also holds
+a small sample, 2 km by 2 km of Old Town, which is what the tests build. The same tile format is meant to carry a
+county and then the state. It is rendered with [Strata](https://github.com/Preponderous-Software/strata).
 
 ![Fort Collins from 150 m: arterial roads, shops and neighbourhoods running out to the foothills](docs/images/city.png)
 
@@ -14,9 +19,41 @@ same tile format is meant to carry a county and then the state.
 | ![Old Town from 60 m, with a tower and tree-lined streets](docs/images/downtown.png) | ![A tree-lined street in Old Town seen from a low flight](docs/images/street.png) |
 | ![Blocks of houses in a grid from 80 m](docs/images/neighbourhoods.png) | ![The status panel over a park and lakes, flying at 300 m](docs/images/panel.png) |
 
-*Rendered by the real viewer from a citywide build, with the view at 1,500 m. Map data © OpenStreetMap contributors (ODbL); elevation courtesy of the USGS.*
+*Rendered by the real viewer from a citywide build, with the view at 1,500 m. Map data © OpenStreetMap contributors (ODbL); elevation and lidar courtesy of the USGS.*
 
-## Running it
+## Controls
+
+Press **H** in the window to see the controls at any time.
+
+| Key | What it does |
+|---|---|
+| WASD | Move. On foot you stop at walls; in the air you follow your view. |
+| Mouse or arrow keys | Look |
+| Shift | Go four times faster |
+| Mouse wheel, or Page Up and Page Down | Set your speed: 5 to 800 m/s flying, 0.7 to 14 m/s on foot |
+| `-` and `=` | Shorten or lengthen the view: 200 to 1,500 m of detailed tiles, 700 m by default |
+| `,` and `.` | Mouse sensitivity |
+| 9 and 0 | Field of view, 40 to 110 degrees |
+| I | Invert the mouse's up and down |
+| Z | Hold to zoom in on something far away |
+| Space | Jump. In the air, Space climbs. |
+| F | Fly, or land on the ground outside any building |
+| E or Space, Q or Ctrl | Climb and descend while flying |
+| R | Back to where you started |
+| `[` and `]` | Time of day |
+| P | Save a screenshot |
+| Tab | Hide the status panel |
+| Backspace | Put every setting back to its default |
+| Esc | Free the mouse. A click takes it back, and Esc again quits. |
+
+Flying stops at the edge of the overview, up to 400 m above the ground, and you can only land where there are tiles.
+A longer view costs frames, and the panel in the corner shows the frame rate as you change it.
+
+Speed, view, sensitivity, field of view and the panel are remembered between runs, in `ponderosa/settings.txt` under
+your user configuration folder. `ponderosa --help` lists the command-line
+options.
+
+## Building it
 
 The map pipeline and the C++ that loads, streams and walks the tiles are
 [streetkit](https://github.com/Preponderous-Software/streetkit), which grew out of this project and Old Town Walk.
@@ -55,36 +92,6 @@ it. Like the rest of the city's raw data, the squares are pinned by hash in `cit
 `city.json` names an OSM boundary relation, and the tiles are the ones within its margin, so the grid is not a
 rectangle. Only the tags the build reads are taken from the regional extract, so names and addresses do not reach a
 tile.
-
-Press **H** in the window to see the controls at any time.
-
-| Key | What it does |
-|---|---|
-| WASD | Move. On foot you stop at walls; in the air you follow your view. |
-| Mouse or arrow keys | Look |
-| Shift | Go four times faster |
-| Mouse wheel, or Page Up and Page Down | Set your speed: 5 to 800 m/s flying, 0.7 to 14 m/s on foot |
-| `-` and `=` | Shorten or lengthen the view: 200 to 1,500 m of detailed tiles, 700 m by default |
-| `,` and `.` | Mouse sensitivity |
-| 9 and 0 | Field of view, 40 to 110 degrees |
-| I | Invert the mouse's up and down |
-| Z | Hold to zoom in on something far away |
-| Space | Jump. In the air, Space climbs. |
-| F | Fly, or land on the ground outside any building |
-| E or Space, Q or Ctrl | Climb and descend while flying |
-| R | Back to where you started |
-| `[` and `]` | Time of day |
-| P | Save a screenshot |
-| Tab | Hide the status panel |
-| Backspace | Put every setting back to its default |
-| Esc | Free the mouse. A click takes it back, and Esc again quits. |
-
-Flying stops at the edge of the overview, up to 400 m above the ground, and you can only land where there are tiles.
-A longer view costs frames, and the panel in the corner shows the frame rate as you change it.
-
-Speed, view, sensitivity, field of view and the panel are remembered between runs, in `ponderosa/settings.txt` under
-your user configuration folder. `ponderosa --help` lists the command-line
-options.
 
 Headless:
 
@@ -130,6 +137,6 @@ From this 4 km² build, on 2026-11-03. The area is a dense city centre, so these
 - Everything loads on the main thread, one tile a frame.
 - There is no level of detail, so a distant tile costs what a near one does.
 - Colorado spans UTM zones 12 and 13. One zone stretched across the state will need checking before the state stage.
-- Only four-cornered footprints get a gabled roof. Multipolygon holes in buildings are ignored.
+- Multipolygon holes in buildings are ignored.
 - Water is only a colour, and you can walk on it.
 - Eye height follows bare-earth elevation, and bridges are not modelled.

@@ -19,10 +19,7 @@
 #include "strata/strata.h"
 #include "tile.h"
 #include "walker.h"
-
-#ifndef PONDEROSA_SOURCE_DIR
-#define PONDEROSA_SOURCE_DIR "."
-#endif
+#include "exe_dir.h"
 
 namespace {
 
@@ -37,7 +34,7 @@ constexpr float kGlyph = 16, kLineGap = 22;  // HUD text, in pixels
 constexpr const char* kUsage =
     "ponderosa: walk or fly a map of tiles built by `uv run ponderosa build`\n"
     "\n"
-    "  --tiles DIR        the tiles to open (default build/tiles)\n"
+    "  --tiles DIR        the tiles to open (default: the tiles folder beside the program)\n"
     "  --radius M         how far detailed tiles load (default 700, or your saved view)\n"
     "  --fly              start in the air, --altitude M above the ground (default 60)\n"
     "  --east M --north M start this far from the map's start point\n"
@@ -56,7 +53,7 @@ constexpr const char* kUsage =
     "Press H in the window for the controls.\n";
 
 struct Args {
-    std::string tiles = std::string(PONDEROSA_SOURCE_DIR) + "/build/tiles", screenshot;
+    std::string tiles, screenshot;  // tiles: empty means the tiles folder beside the program
     bool fly = false;
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = 40, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
@@ -144,6 +141,11 @@ int main(int argc, char** argv) {
     // A render has to come out the same for everyone, so only a window reads or writes saved settings.
     const ponderosa::Settings saved = a.headless ? ponderosa::Settings{} : loadSettings();
     if (!a.radiusGiven && !a.headless) a.radius = saved.viewRadius;
+    if (a.tiles.empty()) a.tiles = streetkit::findTiles(argc > 0 ? argv[0] : "");
+    if (a.tiles.empty()) {
+        std::fprintf(stderr, "ponderosa: no tiles folder beside the program; pass --tiles DIR\n");
+        return 1;
+    }
     ponderosa::Manifest manifest;
     std::string err;
     if (!ponderosa::loadManifest(a.tiles, manifest, &err)) {
