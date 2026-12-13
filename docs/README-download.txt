@@ -2,11 +2,19 @@ Ponderosa: a 3D map of Fort Collins, Colorado
 
 Walk or fly anywhere in Fort Collins, built only from open map, elevation and lidar data. Nothing to install.
 
-To run it, unzip this folder and double-click ponderosa.exe. Keep the tiles folder beside it. You start on foot in
-Old Town; press F to fly. The map loads around you as you move.
+To run it:
+  1. Unzip this folder first (right-click the zip, "Extract All"). It will not run from inside the zip.
+  2. Open the ponderosa folder and double-click ponderosa.exe. Keep the tiles folder beside it.
 
-Windows may warn that the program is from an unknown publisher, because it is not code-signed. To run it anyway,
-choose "More info" and then "Run anyway".
+Windows may show "Windows protected your PC". That is because the program is new and not code-signed, which costs
+money. Click "More info", then "Run anyway". The program does not connect to the internet or send anything anywhere;
+everything it shows is in the tiles folder.
+
+You start on foot in Old Town. Press F to fly. The map loads around you as you move. Press H for the controls at any
+time. To quit, press Esc (it frees the mouse), then Esc again.
+
+Your speed, view distance and other settings are saved in %APPDATA%\ponderosa\settings.txt (paste that into the
+Explorer address bar). Delete the file to start fresh. Screenshots (P) are saved in the folder you ran it from, normally the ponderosa folder.
 
 Controls
   W A S D          move
