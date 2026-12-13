@@ -122,15 +122,18 @@ The layout is documented at the top of `streetkit/tiles.py` in [streetkit](https
 
 ## Measurements
 
-From this 4 km² build, on 2026-11-03. The area is a dense city centre, so these are the high end for a city.
+From the whole-city build on 2026-12-12: 889 tiles, about 222 km².
 
 | | |
 |---|---|
-| Disk | 33.0 MB, or 8.25 MB per km² (about 2.8 MB per km² gzipped) |
-| Contents | 3,838 buildings, 942 trees, 2 m terrain |
-| Load time per tile | 0.4 ms read, 7 to 8 ms mesh upload, 12 ms at worst, on the main thread with llvmpipe |
-| Held at once | 11 tiles and 44 of 256 meshes at the default 700 m radius |
-| Frame time | 130 to 280 ms on llvmpipe (software), which says nothing about a real GPU |
+| Disk | 1.17 GB of tiles plus a 5.5 MB overview, about 5.2 MB per km² |
+| Buildings | 71,971. Height measured by lidar for 58,650 (81%), taken from map tags for 485, guessed for the rest |
+| Roofs | 36,165 flat, 18,634 hipped, 17,228 gabled, 230 more complex; 179 stepped flat roofs and 152 towers |
+| Trees | 709,007, nearly all found and measured in the lidar |
+| Build time | About 40 minutes on 20 cores, most of it planning on one core. With 24 GB of memory the 16 writers ran out near the end; `--resume` finished the last tiles |
+| Load time per tile | 10 to 12 ms read, 13 to 17 ms mesh upload, 45 ms at worst, on the main thread with llvmpipe |
+| Held at once | 14 tiles and 70 of 256 meshes at the default 700 m view, in Old Town |
+| Frame time | About 3 s on llvmpipe (software) for a full turn in Old Town, which says nothing about a real GPU |
 
 ## Limits of this spike
 
