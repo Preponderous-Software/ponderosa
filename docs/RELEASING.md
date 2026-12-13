@@ -1,0 +1,17 @@
+# Releasing
+
+1. Bump the version in `pyproject.toml`, `CMakeLists.txt` and `uv.lock`, and merge.
+2. Push a bare tag, such as `0.1.0`. The Release workflow builds the Windows program and attaches
+   `ponderosa-old-town-sample-windows.zip`: the program with the Old Town sample that CI can build.
+3. The whole city is too large to build in CI, so its download is assembled here. Build the city from the pinned
+   sources (see the README), take `ponderosa.exe` out of the sample zip, and package it with the city's tiles:
+
+   ```sh
+   gh release download 0.1.0 -p ponderosa-old-town-sample-windows.zip -D /tmp/rel
+   unzip -o /tmp/rel/ponderosa-old-town-sample-windows.zip -d /tmp/rel
+   uv run python tools/package_zip.py /tmp/rel/ponderosa/ponderosa.exe build/fort-collins ponderosa-fort-collins-windows.zip
+   gh release upload 0.1.0 ponderosa-fort-collins-windows.zip
+   ```
+
+   The README links to `releases/latest/download/ponderosa-fort-collins-windows.zip`, so keep that name.
+4. Add notes with `gh release edit 0.1.0 --notes-file ... --latest`.
