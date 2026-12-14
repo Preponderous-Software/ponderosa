@@ -45,6 +45,7 @@ constexpr const char* kHelpText =
     "P M B      shot / map / bookmark\n"
     "Tab        status panel on / off\n"
     "Backspace  reset (again to undo)\n"
+    "G T        places / guided walk\n"
     "H          hide this help\n"
     "Esc        free mouse (2x: quit)";
 
