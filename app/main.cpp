@@ -251,7 +251,7 @@ int main(int argc, char** argv) {
                                         walker.eyeY + walker.hop - stream.groundAt(walker.x, walker.z), walker.yawDeg, fps, stream.tileCount(), stream.waiting(), light.time_of_day};
         const std::string text = ponderosa::hudText(state);
         const float white[4] = {1, 1, 1, 1};
-        const StrataRect panel{8, 8, 20 * kGlyph + 16, 7 * kLineGap + 10, {0, 0, 0, 0.5f}};
+        const StrataRect panel{8, 8, 24 * kGlyph + 16, 7 * kLineGap + 10, {0, 0, 0, 0.5f}};  // "tiles   123 +45 loading" fits
         return check(strata_submit_rects(engine, &panel, 1), "status panel") && writeLines(16, 14, text, white);
     };
     auto draw = [&]() -> bool {
