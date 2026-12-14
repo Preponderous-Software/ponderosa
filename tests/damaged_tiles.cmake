@@ -2,8 +2,18 @@
 #   -DDAMAGE=overview: overview.bin is cut short. The viewer goes on without it: exit 0, a note on stderr.
 #   -DDAMAGE=tile:     a tile is cut short. The viewer stops: exit 1, the plain message naming the tile.
 #   -DDAMAGE=missing:  a tile is gone, the same.
+# build/tiles is often a symlink (a worktree pointing at a main checkout's tiles). file(COPY) copies a symlinked
+# directory as the link itself, so the damage below would land in the real tiles: copy from the resolved path, and
+# refuse to go on unless the copy is a real directory of its own.
+get_filename_component(tiles_real "${TILES}" REALPATH)
 file(REMOVE_RECURSE "${WORK}")
-file(COPY "${TILES}/" DESTINATION "${WORK}")
+file(MAKE_DIRECTORY "${WORK}")
+file(GLOB sources "${tiles_real}/*")
+file(COPY ${sources} DESTINATION "${WORK}")
+get_filename_component(work_real "${WORK}" REALPATH)
+if(IS_SYMLINK "${WORK}" OR work_real STREQUAL tiles_real)
+  message(FATAL_ERROR "the copy of the tiles is not a directory of its own; refusing to damage ${tiles_real}")
+endif()
 file(GLOB tiles "${WORK}/*.tile")
 list(SORT tiles)
 list(GET tiles 0 victim)  # the walk starts near the middle, so any tile of this small area is within reach
