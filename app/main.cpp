@@ -324,7 +324,13 @@ int main(int argc, char** argv) {
     // The bookmarks come after the landmarks, and are cut again whenever one is saved or deleted.
     auto bookmarkRows = [&]() {
         rows.resize(landmarkEnd);
-        for (const auto& b : bookmarks) rows.push_back({"Bookmark " + std::to_string(b.number), manifest.startEast + static_cast<double>(b.east), manifest.startNorth + static_cast<double>(b.north), 0, false, b.number, b.yaw});
+        for (const auto& b : bookmarks) {
+            const double east = manifest.startEast + static_cast<double>(b.east), north = manifest.startNorth + static_cast<double>(b.north);
+            // Named for the street it is on, when the tiles carry names, so the list says where each one is.
+            const int street = manifest.streets.streetAt(east, north, 60);
+            const std::string near = street >= 0 ? " near " + manifest.streets.names[static_cast<size_t>(street)] : "";
+            rows.push_back({"Bookmark " + std::to_string(b.number) + near, east, north, 0, false, b.number, b.yaw});
+        }
     };
     bookmarkRows();
     bool startScreen = (a.headless ? a.startScreen : !a.startGiven) && !overview.empty() && ok;
