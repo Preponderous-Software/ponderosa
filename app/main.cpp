@@ -433,6 +433,10 @@ int main(int argc, char** argv) {
                     do std::snprintf(name, sizeof name, "ponderosa-%03d.png", shots++);  // never over an earlier run's
                     while (std::filesystem::exists(name));
                     if (check(strata_save_screenshot_png(engine, name), "screenshot")) say(std::string("Saved ") + name);
+                    else {
+                        std::error_code ignored;
+                        say(std::string("Could not save ") + name + " in " + std::filesystem::current_path(ignored).string());
+                    }
                 }
                 break;
             case STRATA_EVENT_KEY_UP:
