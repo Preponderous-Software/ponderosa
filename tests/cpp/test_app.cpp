@@ -37,6 +37,18 @@ static std::vector<TileKey> grid(int across) {
 
 static bool has(const std::vector<TileKey>& v, TileKey k) { return std::find(v.begin(), v.end(), k) != v.end(); }
 
+static void testTimePresets() {
+    CHECK(std::string(ponderosa::timePreset(1).name) == "Dawn" && std::string(ponderosa::timePreset(4).name) == "Night");
+    CHECK(ponderosa::timePreset(2).fraction == 0.5f && ponderosa::timePreset(0).fraction == ponderosa::timePreset(1).fraction);
+    for (int k = 1; k <= 4; ++k) CHECK(ponderosa::timePreset(k).fraction >= 0 && ponderosa::timePreset(k).fraction < 1);
+    CHECK(ponderosa::timePreset(1).fraction < ponderosa::timePreset(2).fraction && ponderosa::timePreset(2).fraction < ponderosa::timePreset(3).fraction);
+    // Every help line fits the fixed panel: 33 characters, and as many lines as the panel is tall.
+    int lines = 0;
+    std::istringstream help(ponderosa::kHelpText);
+    for (std::string line; std::getline(help, line); ++lines) CHECK(line.size() <= 33);
+    CHECK(lines == 19);
+}
+
 static void testLandmarks() {
     // The projection agrees with the map's own start point (40.5877, -105.0761 is UTM 13N 493560, 4492992).
     double e = 0, n = 0;
@@ -435,6 +447,7 @@ static void testFiles() {
 int main() {
     testStreaming();
     testLandmarks();
+    testTimePresets();
     testStartMap();
     testWalking();
     testFiles();

@@ -52,7 +52,8 @@ Press **H** in the window to see the controls at any time.
 | F | Fly, or land on the ground outside any building |
 | E or Space, Q or Ctrl | Climb and descend while flying |
 | R | Back to where you started |
-| `[` and `]` | Time of day |
+| 1, 2, 3, 4 | Jump to dawn, noon, dusk or night |
+| `[` and `]` | Move the time of day |
 | P | Save a screenshot |
 | M | Show or hide the minimap in the corner (remembered) |
 | Tab | Hide the status panel |
