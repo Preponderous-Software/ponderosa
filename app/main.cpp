@@ -101,7 +101,11 @@ bool parse(int argc, char** argv, Args& a) {
             return false;
         }
     }
-    return a.width > 0 && a.height > 0;
+    if (a.width <= 0 || a.height <= 0) {
+        std::fprintf(stderr, "ponderosa: --width and --height take a whole number of pixels above 0\n");
+        return false;
+    }
+    return true;
 }
 
 // %APPDATA%/ponderosa, or the XDG config folder. Outside the program's own folder, so a rebuild cannot lose it.
