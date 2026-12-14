@@ -33,6 +33,10 @@ the download carries as `tiles/start-landmarks.csv`; start options such as `--ea
 `--headless --start-screen --screenshot FILE` renders it without a window, `--east`/`--north` standing in for where the
 last run ended and `--start-pick N` for the chosen row.
 
+Bookmarks (**B** while walking) are listed under the landmarks, in blue on the map. Choose one and press **Enter** to go there
+facing the way it was saved, or **Delete** to remove it. They live in the settings file as `markN_east`, `markN_north` and
+`markN_yaw` (metres from the map's start point, and the heading); a file without them reads as before.
+
 ## Controls
 
 Press **H** in the window to see the controls at any time.
@@ -56,6 +60,7 @@ Press **H** in the window to see the controls at any time.
 | `[` and `]` | Move the time of day |
 | P | Save a screenshot |
 | M | Show or hide the minimap in the corner (remembered) |
+| B | Save this spot as a bookmark (up to 20, named Bookmark 1, 2, ...) |
 | Tab | Hide the status panel |
 | Backspace | Put every setting back to its default |
 | Esc | Free the mouse. A click takes it back, and Esc again quits. |
