@@ -4,7 +4,9 @@
 #include <set>
 #include <vector>
 #include <cstdio>
+#include <chrono>
 #include <string>
+#include <thread>
 
 #include <fstream>
 #include <sstream>
@@ -17,6 +19,7 @@
 #include "street_index.h"
 #include "streaming.h"
 #include "tile.h"
+#include "tile_reader.h"
 #include "walker.h"
 
 static int failures = 0;
@@ -673,6 +676,41 @@ void testPlacesWalk() {
     CHECK(panel.y + panel.h <= 720);
 }
 
+// A walk's tiles are read on a worker thread: Pending until the file is read, then handed over once. A blocking
+// ask reads on the spot, and a tile that cannot be read says why instead of staying Pending forever.
+static void testTileReader() {
+    const auto wait = [](ponderosa::TileReader& r, TileKey k, ponderosa::Tile& t, std::string* why) {
+        ponderosa::TileFetch got = ponderosa::TileFetch::Pending;
+        for (int i = 0; i < 2000 && got == ponderosa::TileFetch::Pending; ++i) {
+            got = r.fetch(k, t, why, false);
+            if (got == ponderosa::TileFetch::Pending) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return got;
+    };
+    ponderosa::Manifest none;
+    none.dir = "no-such-dir";
+    {
+        ponderosa::TileReader r(none);
+        ponderosa::Tile t;
+        std::string why;
+        CHECK(r.fetch({1, 2}, t, &why, true) == ponderosa::TileFetch::Failed && !why.empty());
+        why.clear();
+        CHECK(wait(r, {1, 2}, t, &why) == ponderosa::TileFetch::Failed && !why.empty());
+        CHECK(r.held() == 0 && r.queued() == 0);  // the answer was handed over once
+    }
+    ponderosa::Manifest m;
+    std::string err;
+    if (!ponderosa::loadManifest(std::string(PONDEROSA_SOURCE_DIR) + "/build/tiles", m, &err)) return;
+    ponderosa::TileReader r(m);
+    const TileKey k = m.tiles[5];
+    ponderosa::Tile blocking, later;
+    CHECK(r.fetch(k, blocking, &err, true) == ponderosa::TileFetch::Ready);
+    CHECK(r.fetch(k, later, &err, false) == ponderosa::TileFetch::Pending);  // asked, not here yet
+    CHECK(wait(r, k, later, &err) == ponderosa::TileFetch::Ready);
+    CHECK(later.key == k && later.heights == blocking.heights && later.meshes.size() == blocking.meshes.size());
+    CHECK(r.held() == 0);
+}
+
 int main() {
     testBigMap();
     testBigMapCamera();
@@ -687,6 +725,7 @@ int main() {
     testStartMap();
     testWalking();
     testFiles();
+    testTileReader();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::puts("test_app: all checks passed");
     return failures ? 1 : 0;

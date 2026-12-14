@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <numeric>
 #include <set>
 #include <sstream>
 #include <string>
@@ -22,6 +23,7 @@
 #include "settings.h"
 #include "start_map.h"
 #include "street_index.h"
+#include "tile_reader.h"
 #include "tile_stream.h"
 #include "streaming.h"
 #include "strata/strata.h"
@@ -64,7 +66,10 @@ constexpr const char* kUsage =
     "  --screenshot FILE  write the frame to a PNG; --hud draws the status panel on it\n"
     "  --walk-ahead S     walk forward first, --run to run\n"
     "  --pass-east M --pass-north M  move in a straight line; fails if no tile unloaded\n"
-    "  --bench FRAMES     time a full turn\n"
+    "  --bench N          time N frames turning once round and print frame stats (mean, p50, p95, max, draw calls, loads)\n"
+    "  --bench-walk       walk ahead during --bench, streaming tiles as a walk does\n"
+    "  --sync-tiles       read tiles on the frame thread, as before (to compare with --bench-walk)\n"
+    "  --cascades N       shadow cascades, 0 to 4 (default 4; 0 turns shadows off, for timing the rest)\n"
     "  --minimap          draw the corner minimap in a screenshot\n"
     "  --places           draw the Places panel (G) in a screenshot\n"
     "  --guided           start the guided walk (T) before the screenshot\n"
@@ -77,8 +82,8 @@ struct Args {
     bool fly = false;
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = 40, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
-    int width = 1280, height = 720, bench = 0, startPick = 0;
-    bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false, startScreen = false, minimap = false, places = false, guided = false;  // startGiven: a flag chose where to start
+    int width = 1280, height = 720, bench = 0, startPick = 0, cascades = 4;
+    bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false, startScreen = false, minimap = false, places = false, guided = false, benchWalk = false, syncTiles = false;  // startGiven: a flag chose where to start
 };
 
 bool parse(int argc, char** argv, Args& a) {
@@ -88,7 +93,7 @@ bool parse(int argc, char** argv, Args& a) {
             std::fputs(kUsage, stdout);
             std::exit(0);
         }
-        const bool flag = k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--start-screen" || k == "--minimap" || k == "--places" || k == "--guided";
+        const bool flag = k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--start-screen" || k == "--minimap" || k == "--places" || k == "--guided" || k == "--bench-walk" || k == "--sync-tiles";
         if (!flag && k.rfind("--", 0) == 0 && i + 1 >= argc) {
             std::fprintf(stderr, "ponderosa: %s needs a value (--help lists the options)\n", k.c_str());
             return false;
@@ -126,6 +131,9 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--walk-ahead") a.walkAhead = static_cast<float>(std::atof(val()));
         else if (k == "--width") a.width = std::atoi(val());
         else if (k == "--height") a.height = std::atoi(val());
+        else if (k == "--cascades") a.cascades = std::clamp(std::atoi(val()), 0, 4);
+        else if (k == "--bench-walk") a.benchWalk = true;
+        else if (k == "--sync-tiles") a.syncTiles = true;
         else if (k == "--bench") a.bench = std::atoi(val());
         else if (k == "--headless") a.headless = true;
         else if (k == "--run") a.run = true;
@@ -268,9 +276,14 @@ int main(int argc, char** argv) {
     // A render has nothing to show for it, so it stops.
     std::string problem;
     std::set<std::pair<int, int>> unreadable;
+    // Tiles are read on a worker thread once the walk begins. Until then (the first screen, a jump, a headless render) the
+    // ground has to be there when update returns, so the read happens on the spot.
+    ponderosa::TileReader reader(manifest);
+    bool blockingReads = true;
     streetkit::Stream stream(engine, manifest, origin, config, [&](streetkit::TileKey k, streetkit::Tile& t, std::string* why) {
         if (unreadable.count({k.ix, k.iy})) return streetkit::TileFetch::Pending;  // not read again, every frame
-        if (streetkit::loadTile(manifest.path(k), t, why)) return streetkit::TileFetch::Ready;
+        const streetkit::TileFetch got = reader.fetch(k, t, why, blockingReads);
+        if (got != streetkit::TileFetch::Failed) return got;
         const std::string name = std::filesystem::path(manifest.path(k)).filename().string();
         problem = "A map tile could not be read: " + name + ".\nUnzip the download again.";
         std::fprintf(stderr, "ponderosa: A map tile could not be read: %s. Unzip the download again.\n", name.c_str());
@@ -279,6 +292,12 @@ int main(int argc, char** argv) {
         return streetkit::TileFetch::Pending;
     });
 
+    auto settle = [&](float x, float z) {  // all of it now, so the ground is there to stand on
+        blockingReads = true;
+        const bool done = stream.update(x, z, 1000);
+        blockingReads = a.syncTiles;
+        return done;
+    };
     const std::vector<ponderosa::Landmark> landmarks = loadLandmarks(manifest.dir);
     if (!landmarks.empty()) std::printf("%zu landmarks\n", landmarks.size());
     ponderosa::Walker walker;
@@ -293,7 +312,7 @@ int main(int argc, char** argv) {
         overview = ponderosa::Overview{};  // it is only the far view and the start map
     }
     if (ok && !overview.empty()) ok = stream.showOverview(overview);
-    ok = ok && stream.update(walker.x, walker.z, 1000);
+    ok = ok && settle(walker.x, walker.z);
     if (ok) {
         // A start point inside a building moves to open ground.
         for (float r = 0; r < 60 && stream.solids().inside(walker.x, walker.z); r += 1.0f) walker.x += 1.0f;
@@ -304,7 +323,7 @@ int main(int argc, char** argv) {
     strata_lighting_defaults(STRATA_LIGHTING_SUN, &light);
     light.latitude_degrees = static_cast<float>(manifest.latitude);
     light.time_of_day = a.time;
-    light.cascade_count = 4;
+    light.cascade_count = a.cascades;
     light.shadow_map_size = 2048;
     light.shadow_distance = 300.0f;
     light.split_lambda = 0.8f;
@@ -430,7 +449,7 @@ int main(int argc, char** argv) {
         if (!hasTileAt(east, north)) return false;
         walker.x = static_cast<float>(east - origin.ix * static_cast<double>(manifest.tileSize));
         walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - north);
-        stream.update(walker.x, walker.z, 1000);
+        settle(walker.x, walker.z);
         for (float r = 0; r < 60 && stream.solids().inside(walker.x, walker.z); r += 1.0f) walker.x += 1.0f;
         walker.yawDeg = yaw;
         walker.pitchDeg = pitch;
@@ -771,7 +790,9 @@ int main(int argc, char** argv) {
         strata_camera_look_at(eye, look, up, fov * zoom, static_cast<float>(w) / static_cast<float>(std::max(1, h)), nearPlane, farPlane, &c);
         StrataFrameDesc fd{};
         fd.clear_flags = STRATA_CLEAR_COLOR | STRATA_CLEAR_DEPTH | STRATA_CLEAR_SKY;
-        const auto& trees = stream.trees();
+        // Every tree in every loaded tile is tens of thousands of instances, each drawn again into every shadow cascade; far
+        // ones are a few pixels. Those near are all drawn, and further out one in three, picked by where they stand.
+        const auto& trees = stream.treesNear(walker.x, walker.z, ponderosa::treeReach(aboveGround));
         return check(strata_set_camera(engine, &c), "camera") && check(strata_set_lighting(engine, &light), "lighting") &&
                check(strata_begin_frame(engine, &fd), "begin_frame") &&
                check(strata_submit_primitives(engine, trees.data(), static_cast<int32_t>(trees.size())), "trees") &&
@@ -829,12 +850,39 @@ int main(int argc, char** argv) {
             }
         }
         if (ok && a.bench > 0) {
+            // Each frame does what the window's loop does: move, stream one tile at most, build the frame.
+            blockingReads = a.syncTiles || !a.benchWalk;
+            std::vector<double> frame, update, cpu;
+            double draws = 0, instances = 0, shadow = 0, opaque = 0;
             const auto t0 = Clock::now();
             for (int i = 0; ok && i < a.bench; ++i) {
+                const auto f0 = Clock::now();
                 walker.look(360.0f / static_cast<float>(a.bench), 0);
-                ok = draw();
+                if (a.benchWalk) stepWalker(1, 0, a.run, 0.2f);  // a long stride a frame, so a short run crosses several tiles
+                ok = stream.update(walker.x, walker.z, 1);
+                update.push_back(ms(f0));
+                ok = ok && draw();
+                StrataFrameStats fs{};
+                strata_get_frame_stats(engine, &fs);
+                draws += fs.draw_calls;
+                instances += fs.instances;
+                shadow += fs.cpu_ms_shadow;
+                opaque += fs.cpu_ms_opaque;
+                cpu.push_back(fs.cpu_ms_frame);
+                frame.push_back(ms(f0));
             }
-            std::printf("bench: %.1f ms a frame over %d frames, a full turn\n", ms(t0) / a.bench, a.bench);
+            auto pct = [](std::vector<double> v, double q) {
+                if (v.empty()) return 0.0;
+                std::sort(v.begin(), v.end());
+                return v[std::min(v.size() - 1, static_cast<size_t>(q * static_cast<double>(v.size())))];
+            };
+            auto mean = [](const std::vector<double>& v) { return v.empty() ? 0.0 : std::accumulate(v.begin(), v.end(), 0.0) / static_cast<double>(v.size()); };
+            const double n = a.bench;
+            std::printf("bench: %.1f ms a frame over %d frames, a full turn%s\n", ms(t0) / n, a.bench, a.benchWalk ? " walking ahead" : "");
+            std::printf("bench: frame ms mean %.2f p50 %.2f p95 %.2f max %.2f; stream+move mean %.2f max %.2f; Strata end_frame cpu mean %.2f p95 %.2f "
+                        "(shadow %.2f, opaque %.2f); %.0f draw calls and %.0f instances a frame; %d loads, %d unloads, worst load %.1f ms\n",
+                        mean(frame), pct(frame, 0.5), pct(frame, 0.95), pct(frame, 1.0), mean(update), pct(update, 1.0), mean(cpu), pct(cpu, 0.95),
+                        shadow / n, opaque / n, draws / n, instances / n, stream.loads(), stream.unloads(), stream.worstLoadMs());
         }
         if (ok && !a.screenshot.empty()) ok = draw() && check(strata_save_screenshot_png(engine, a.screenshot.c_str()), "screenshot");
         StrataFrameStats st{};
@@ -854,6 +902,7 @@ int main(int argc, char** argv) {
         strata_destroy(engine);
         return 1;
     }
+    blockingReads = a.syncTiles;
     std::puts("H shows the controls");
     bool running = ok, failed = false;
     // R goes to the start point, which is not where a continued run began.
@@ -900,7 +949,7 @@ int main(int argc, char** argv) {
         const float height = flying ? walker.eyeY - stream.groundAt(walker.x, walker.z) : ponderosa::kEyeHeight;
         walker.x = static_cast<float>(p.east - origin.ix * static_cast<double>(manifest.tileSize));
         walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - p.north);
-        stream.update(walker.x, walker.z, 1000);
+        settle(walker.x, walker.z);
         if (!flying) for (float r = 0; r < 60 && stream.solids().inside(walker.x, walker.z); r += 1.0f) walker.x += 1.0f;
         walker.eyeY = stream.groundAt(walker.x, walker.z) + height;
         walker.hop = walker.hopSpeed = 0;
@@ -1110,7 +1159,7 @@ int main(int argc, char** argv) {
                     walker.pitchDeg = beforeStart.pitch;
                     walker.eyeY = beforeStart.eyeY;
                     walker.hop = walker.hopSpeed = 0;
-                    stream.update(walker.x, walker.z, 1000);  // the spot may be far from here
+                    settle(walker.x, walker.z);  // the spot may be far from here
                     flying = beforeStart.flying;
                     say("Back where you were");
                 } else if (e.scancode == kR) {
@@ -1118,7 +1167,7 @@ int main(int argc, char** argv) {
                     undoStart.arm();
                     walker.x = startX;
                     walker.z = startZ;
-                    stream.update(walker.x, walker.z, 1000);  // the start may be far from here
+                    settle(walker.x, walker.z);  // the start may be far from here
                     walker.yawDeg = startYaw;
                     walker.pitchDeg = startPitch;
                     flying = false;
