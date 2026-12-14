@@ -52,7 +52,7 @@ static void testLandmarks() {
     CHECK(ponderosa::landmarksFromCsv("", 13).empty());
     // The file the repository ships: every row is read, each one a public place with a kind, and all inside the tiled
     // area (UTM 13N 486000..502000 east, 4479500..4499000 north).
-    std::ifstream in(std::string(PONDEROSA_SOURCE_DIR) + "/data/landmarks.csv");
+    std::ifstream in(std::string(PONDEROSA_SOURCE_DIR) + "/data/start-landmarks.csv");
     std::ostringstream text;
     text << in.rdbuf();
     const auto shipped = ponderosa::landmarksFromCsv(text.str(), 13);

@@ -1,3 +1,4 @@
+# Not streetkit's data/landmarks.csv (places with history sentences, read by the map build): this file only feeds the start screen.
 # Public landmarks inside the tiled area: name, latitude, longitude (WGS84), kind, source.
 # Names and positions come from OpenStreetMap (c) contributors, ODbL.
 # Name and kind only: nothing here is a description. Keep to public places (squares, parks, campuses, museums, libraries).

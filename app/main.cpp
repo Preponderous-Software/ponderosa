@@ -147,9 +147,9 @@ void saveSettings(const ponderosa::Settings& s) {
     std::ofstream(path) << ponderosa::formatSettings(s);
 }
 
-// The landmarks file beside the tiles (see data/landmarks.csv), as UTM metres for the manifest's zone. Missing is fine.
+// The landmarks file beside the tiles (see data/start-landmarks.csv), as UTM metres for the manifest's zone. Missing is fine.
 std::vector<ponderosa::Landmark> loadLandmarks(const std::string& tilesDir) {
-    std::ifstream in(tilesDir + "/landmarks.csv");
+    std::ifstream in(tilesDir + "/start-landmarks.csv");
     std::ostringstream text;
     text << in.rdbuf();
     std::ifstream manifest(tilesDir + "/manifest.txt");
