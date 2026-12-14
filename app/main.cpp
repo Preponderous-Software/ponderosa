@@ -458,12 +458,12 @@ int main(int argc, char** argv) {
         if (hereKnown) labels.push_back({map.toX(hereEast) + 16, map.toY(hereNorth) - 10, 8, STRATA_TEXT_SHADOW, {1, 0.6f, 0.6f, 1}, keep.back().c_str()});
         // The longest hint that fits at the smallest text size.
         const char* more = streetSpots.empty() ? "" : "/ streets   ";
-        std::string hint = overMap ? "Click to start here"
+        std::string hint = overMap ? (searching ? "Click to start here   Esc back" : std::string("Click to start here   Enter go   ") + more + "Esc quit")
             : searching ? "Type a street name   Enter go   Up/Down choose   Esc back"
             : rows[static_cast<size_t>(picked)].bookmark ? "Enter go   Up/Down choose   Delete removes this bookmark   Esc quit"
             : std::string("Enter go   Up/Down choose   S Old Town   1-9 pick   ") + more + "click the map   Esc quit";
-        if (!overMap && static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = "Enter go   S Old Town   click the map   Esc quit";
-        if (!overMap && static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = "Enter go   click map   Esc quit";
+        if (static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = overMap ? (searching ? "Click to start here" : "Click to start here   Esc quit") : "Enter go   S Old Town   click the map   Esc quit";
+        if (static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = overMap ? "Click to start here" : "Enter go   click map   Esc quit";
         const float fg = std::min(L.footerGlyph, std::max(8.0f, std::floor((static_cast<float>(w) - 20) / static_cast<float>(hint.size()) / 4) * 4));
         keep.push_back(hint);
         labels.push_back({10, L.footerY, fg, STRATA_TEXT_SHADOW, {yellow[0], yellow[1], yellow[2], 1}, keep.back().c_str()});
