@@ -13,7 +13,9 @@
 #include <set>
 #include <string>
 
+#include "night_view.h"
 #include "sign_view.h"
+#include "street_index.h"
 #include "tile.h"
 #include "tile_stream.h"
 #include "walker.h"
@@ -36,8 +38,10 @@ struct Game {
     double sinceLoad = 1;
     float startX = 0, startZ = 0;
     float camera[6] = {};
-    std::string status;
+    std::string status, nightStatus;
     ponderosa::SignView signs;
+    streetkit::NightView night;
+    float startYaw = 90;
     int signFrames = 0;
 };
 
@@ -118,6 +122,13 @@ void strata_kit_build(strata_kit::Host& h, double) {
     const auto& signs = game->signs.items();
     h.items.insert(h.items.end(), signs.begin(), signs.end());
     for (const ponderosa::SignView::Label& l : game->signs.labels()) h.label(l.at[0], l.at[1], l.at[2], l.text.c_str(), ponderosa::kSignPixels);
+    const streetkit::NightView& night = game->night;
+    h.items.insert(h.items.end(), night.items().begin(), night.items().end());
+    h.points.insert(h.points.end(), night.points().begin(), night.points().end());
+    for (const StrataPointLight& l : night.lights()) h.light(l);
+    float moonlight[3];
+    night.lift(moonlight);
+    h.ambientLift = {moonlight[0], moonlight[1], moonlight[2]};
     h.meshes = game->stream->meshes();
 }
 
@@ -128,13 +139,15 @@ EMSCRIPTEN_KEEPALIVE int pon_start(const char* manifestText, float radius) {
     game = new Game;
     if (!ponderosa::parseManifest(manifestText, "tiles", game->manifest)) return 0;
     const ponderosa::Manifest& m = game->manifest;
-    const double east = m.startEast, north = m.startNorth;
+    double east = m.startEast, north = m.startNorth;
+    // The map's start point can be inside a building: begin a little way down the nearest street, facing along it.
+    ponderosa::startAlongStreet(m.streets, east, north, game->startYaw);
     game->origin = {static_cast<int>(std::floor(east / m.tileSize)), static_cast<int>(std::floor(north / m.tileSize))};
     game->startX = static_cast<float>(east - game->origin.ix * static_cast<double>(m.tileSize));
     game->startZ = static_cast<float>((game->origin.iy + 1) * static_cast<double>(m.tileSize) - north);
     game->walker.x = game->startX;
     game->walker.z = game->startZ;
-    game->walker.yawDeg = 90;
+    game->walker.yawDeg = game->startYaw;
     makeStream(strata_kit::host().engine, radius);
     return 1;
 }
@@ -184,6 +197,12 @@ EMSCRIPTEN_KEEPALIVE const float* pon_step(float dt, float ahead, float right, f
             w.stepHop(dt);
         }
     }
+    if (game->placed && game->signFrames % streetkit::kNightLooks == 0) {
+        const strata_kit::Host& h = strata_kit::host();
+        game->night.setSun(h.sunElevation);  // the page moves the sun through the kit
+        game->night.update(s, w, game->flying, static_cast<size_t>(h.tier().maxLights));
+    }
+    game->night.tick(dt);
     if (game->placed && game->signFrames++ % 15 == 0) game->signs.update(game->manifest.streets, s, w, game->flying);
     aimCamera();
     return game->camera;
@@ -198,7 +217,7 @@ EMSCRIPTEN_KEEPALIVE void pon_go_to_start() {
     ponderosa::Walker& w = game->walker;
     w.x = game->startX;
     w.z = game->startZ;
-    w.yawDeg = 90;
+    w.yawDeg = game->startYaw;
     w.pitchDeg = 0;
     w.hop = w.hopSpeed = 0;
     game->flying = false;
@@ -220,6 +239,22 @@ EMSCRIPTEN_KEEPALIVE int pon_toggle_fly() {
 
 EMSCRIPTEN_KEEPALIVE void pon_set_radius(float radius) {
     if (game && game->stream) game->stream->setLoadRadius(radius);
+}
+
+// The lamps, off for a comparison. Takes effect at the next look, a few frames on.
+EMSCRIPTEN_KEEPALIVE void pon_set_lamps(int on) {
+    if (game) game->night.setOn(on != 0);
+}
+
+// For the page's tests: how far night has come, and what the lamps put in a frame.
+EMSCRIPTEN_KEEPALIVE const char* pon_night() {
+    if (!game || !game->stream) return "{}";
+    char text[200];
+    std::snprintf(text, sizeof text, "{\"level\":%.3f,\"lamps\":%d,\"posts\":%d,\"points\":%d,\"lights\":%d}", static_cast<double>(game->night.level()),
+                  static_cast<int>(game->stream->lamps().size()), static_cast<int>(game->night.items().size()),
+                  static_cast<int>(game->night.points().size()), static_cast<int>(game->night.lights().size()));
+    game->nightStatus = text;
+    return game->nightStatus.c_str();
 }
 
 // For the page and its tests: where the player is and what is loaded.

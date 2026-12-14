@@ -2,14 +2,35 @@
    (one gzipped file each, on demand, so a city is never fetched whole), and feeds it keys and mouse movement. */
 (() => {
   "use strict";
-  const MOUSE_DEG = 0.15, KEY_DEG = 90, MAX_MOUSE_STEP = 300, CONCURRENT = 3, RETRIES = 3, RETRY_MS = 5000, STARTUP_ROUNDS = 2;
+  const MOUSE_DEG = 0.15, TOUCH_DEG = 0.3, KEY_DEG = 90, MAX_MOUSE_STEP = 300, CONCURRENT = 3, RETRIES = 3, RETRY_MS = 5000, STARTUP_ROUNDS = 2;
   const $ = (id) => document.getElementById(id);
   const canvas = $("view"), statusEl = $("status"), noteEl = $("note");
   const search = new URLSearchParams(location.search);
+  const coarse = matchMedia("(pointer: coarse)").matches || search.get("touch") === "1";
+  const clamp = (v, [low, high]) => Math.min(high, Math.max(low, v));
+
+  /* ---------------------------------------------------------- settings, kept in this browser */
+  const VIEW = [100, 1200], VIEW_STEP = 50, SENSE = [0.03, 0.6], NOTCH = 1.25, STORE = "ponderosa.settings";
+  const settings = {view: 400, sensitivity: MOUSE_DEG, invert: false, hud: true, panel: false, lamps: true};
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE) || "{}");
+    const num = (v, fallback) => (typeof v === "number" && isFinite(v) ? v : fallback);
+    settings.view = clamp(num(saved.view, settings.view), VIEW);
+    settings.sensitivity = clamp(num(saved.sensitivity, settings.sensitivity), SENSE);
+    for (const key of ["invert", "hud", "panel", "lamps"]) if (typeof saved[key] === "boolean") settings[key] = saved[key];
+  } catch (_) { /* no storage, or a damaged value: the defaults */ }
+  function save() { try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch (_) { /* private window */ } }
+  // ?reach=<metres> overrides the saved view distance for this visit only.
+  const reachParam = parseFloat(search.get("reach")) || 0;
+  let radius = reachParam ? clamp(reachParam, VIEW) : settings.view;
 
   let mod = null, kit = null, shown = false, failed = false, tilesIn = 0, downloading = 0, noteUntil = 0;
   const queue = [], held = new Set(), missing = new Map();
-  let dyaw = 0, dpitch = 0;
+  let dyaw = 0, dpitch = 0, flying = false;
+  const move = {ahead: 0, right: 0, run: false}, lift = {up: false, down: false};
+  // The walk's midsummer afternoon, in Mountain Daylight Time (UTC-6): seconds since 1970.
+  let sunTime = Date.UTC(2026, 6, 15, 21, 0) / 1000, latitude = 40.5877;
+  const TIMES = [{name: "Dawn", minutes: 5 * 60 + 45}, {name: "Noon", minutes: 12 * 60}, {name: "Dusk", minutes: 20 * 60 + 15}, {name: "Night", minutes: 23 * 60}];
 
   /* ---------------------------------------------------------- tiles */
   async function unpack(buffer) {
@@ -66,36 +87,154 @@
   }
   const keyed = (plus, minus) => (held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0);
   const locked = () => document.pointerLockElement === canvas;
+  const touching = () => document.body.classList.contains("touch");
+  const useTouch = () => document.body.classList.add("touch");
+  const clockMinutes = () => ((Math.round(sunTime / 60) - 360) % 1440 + 1440) % 1440;
+  const clockTime = () => `${String(Math.floor(clockMinutes() / 60)).padStart(2, "0")}:${String(clockMinutes() % 60).padStart(2, "0")}`;
+
+  function shiftSun(hours) {
+    sunTime += hours * 3600;
+    if (kit) kit.setSun(sunTime, latitude, -105.08);
+    $("clock").textContent = clockTime();
+  }
+  function setTimeOfDay(index) {
+    const {name, minutes} = TIMES[index];
+    shiftSun((minutes - clockMinutes()) / 60);
+    note(`${name}, ${clockTime()}`);
+  }
+  function setFlying(on) {
+    flying = !!on;
+    document.body.classList.toggle("flying", flying);
+    $("flyBtn").setAttribute("aria-pressed", String(flying));
+  }
+  function toggleFly() {
+    if (!mod) return;
+    setFlying(mod._pon_toggle_fly());
+    note(flying ? (touching() ? "Flying: the arrows climb and descend, Fly lands" : "Flying: E climbs, Q descends, F lands") : "Walking");
+  }
+  function goToStart() { if (mod) { mod._pon_go_to_start(); setFlying(false); note("Back at the start"); } }
+
+  function setPanel(open) {
+    document.body.classList.toggle("panel", open);
+    settings.panel = open;
+    save();
+  }
+  function showSettings() {
+    $("viewOut").textContent = `${radius} m`;
+    $("senseOut").textContent = `${(settings.sensitivity / MOUSE_DEG).toFixed(2)}x`;
+    $("invert").checked = settings.invert;
+    $("lamps").checked = settings.lamps;
+    $("clock").textContent = clockTime();
+  }
+  function changeView(steps) {
+    radius = clamp((Math.round(radius / VIEW_STEP) + steps) * VIEW_STEP, VIEW);
+    settings.view = radius;
+    if (mod) mod._pon_set_radius(radius);
+    save();
+    showSettings();
+  }
+  function changeSensitivity(notches) {
+    settings.sensitivity = clamp(settings.sensitivity * Math.pow(NOTCH, notches), SENSE);
+    save();
+    showSettings();
+  }
+  function setHud(on) {
+    settings.hud = on;
+    document.body.classList.toggle("no-status", !on);
+    save();
+  }
 
   function wireInput() {
     window.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") { if (e.code !== "Escape") return; }
       held.add(e.code);
       if (e.repeat) return;
-      if (e.code === "KeyF" && mod) note(mod._pon_toggle_fly() ? "Flying" : "Walking");
-      if (e.code === "KeyR" && mod) { mod._pon_go_to_start(); note("Back at the start"); }
+      if (e.code === "KeyF") toggleFly();
+      if (e.code === "KeyR") goToStart();
       if (e.code === "Space" && mod) mod._pon_jump();
-      if (e.code === "Tab") { e.preventDefault(); document.body.classList.toggle("no-status"); }
+      if (e.code === "Tab") { e.preventDefault(); setHud(!settings.hud); }
+      if (e.code === "KeyH" || e.code === "Slash") setPanel(!document.body.classList.contains("panel"));
+      if (e.code === "Escape") setPanel(false);
+      if (/^Digit[1-4]$/.test(e.code)) setTimeOfDay(Number(e.code.slice(5)) - 1);
+      if (e.code === "BracketLeft" || e.code === "BracketRight") {
+        shiftSun(e.code === "BracketLeft" ? -0.5 : 0.5);
+        note(`Time of day ${clockTime()}`);
+      }
       if (/^(Arrow|Space|Tab)/.test(e.code)) e.preventDefault();
     });
     window.addEventListener("keyup", (e) => held.delete(e.code));
-    window.addEventListener("blur", () => held.clear());
+    window.addEventListener("blur", () => { held.clear(); lift.up = lift.down = false; });
     let drag = null;
     canvas.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch") useTouch();
       canvas.focus();
-      drag = {id: e.pointerId, x: e.clientX, y: e.clientY};
+      if (document.body.classList.contains("panel")) setPanel(false);
+      if (drag) return;  // a second finger: the first keeps the look
+      drag = {id: e.pointerId, x: e.clientX, y: e.clientY, deg: e.pointerType === "touch" ? TOUCH_DEG : settings.sensitivity};
       try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* not capturable */ }
     });
-    canvas.addEventListener("pointerup", () => { drag = null; });
+    const endLook = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+    canvas.addEventListener("pointerup", endLook);
+    canvas.addEventListener("pointercancel", endLook);
     canvas.addEventListener("pointermove", (e) => {
-      let dx = 0, dy = 0;
+      let dx = 0, dy = 0, deg = settings.sensitivity;
       if (locked()) { dx = e.movementX; dy = e.movementY; }
-      else if (drag && e.pointerId === drag.id) { dx = e.clientX - drag.x; dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; }
+      else if (drag && e.pointerId === drag.id) { dx = e.clientX - drag.x; dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; deg = drag.deg; }
       dx = Math.max(-MAX_MOUSE_STEP, Math.min(MAX_MOUSE_STEP, dx));
       dy = Math.max(-MAX_MOUSE_STEP, Math.min(MAX_MOUSE_STEP, dy));
-      dyaw += dx * MOUSE_DEG;
-      dpitch -= dy * MOUSE_DEG;
+      dyaw += dx * deg;
+      dpitch -= dy * deg * (settings.invert ? -1 : 1);
     });
+
+    // The stick: its centre is still, and the further out, the faster; at the rim it runs.
+    const stick = $("stick"), knob = $("knob");
+    let stickId = null;
+    const steer = (e) => {
+      const r = stick.getBoundingClientRect(), reach = r.width / 2;
+      let x = e.clientX - (r.left + reach), y = e.clientY - (r.top + reach);
+      const d = Math.hypot(x, y) || 1, limit = Math.min(d, reach);
+      x *= limit / d; y *= limit / d;
+      knob.style.transform = `translate(${x}px, ${y}px)`;
+      move.right = x / reach; move.ahead = -y / reach; move.run = d >= reach * 0.92;
+    };
+    stick.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      useTouch();
+      stickId = e.pointerId;
+      try { stick.setPointerCapture(stickId); } catch (_) { /* synthetic pointer */ }
+      steer(e);
+    });
+    stick.addEventListener("pointermove", (e) => { if (e.pointerId === stickId) steer(e); });
+    const release = (e) => {
+      if (e.pointerId !== stickId) return;
+      stickId = null;
+      move.ahead = move.right = 0; move.run = false;
+      knob.style.transform = "";
+    };
+    stick.addEventListener("pointerup", release);
+    stick.addEventListener("pointercancel", release);
+
+    const hold = (button, name) => {
+      const set = (on) => (e) => { e.preventDefault(); lift[name] = on; };
+      button.addEventListener("pointerdown", set(true));
+      for (const ev of ["pointerup", "pointercancel", "pointerleave"]) button.addEventListener(ev, set(false));
+    };
+    hold($("upBtn"), "up");
+    hold($("downBtn"), "down");
+    $("jumpBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); if (mod) mod._pon_jump(); });
+    $("flyBtn").addEventListener("click", () => { toggleFly(); canvas.focus(); });
+    $("panelBtn").addEventListener("click", () => setPanel(!document.body.classList.contains("panel")));
+    $("panelClose").addEventListener("click", () => { setPanel(false); canvas.focus(); });
+    for (const button of document.querySelectorAll("#timePresets button")) button.addEventListener("click", () => setTimeOfDay(Number(button.dataset.time)));
+    $("earlierBtn").addEventListener("click", () => shiftSun(-1));
+    $("laterBtn").addEventListener("click", () => shiftSun(1));
+    $("viewLess").addEventListener("click", () => changeView(-1));
+    $("viewMore").addEventListener("click", () => changeView(1));
+    $("senseLess").addEventListener("click", () => changeSensitivity(-1));
+    $("senseMore").addEventListener("click", () => changeSensitivity(1));
+    $("invert").addEventListener("change", (e) => { settings.invert = e.target.checked; save(); });
+    $("lamps").addEventListener("change", (e) => { settings.lamps = e.target.checked; if (mod) mod._pon_set_lamps(settings.lamps ? 1 : 0); save(); });
   }
 
   /* ---------------------------------------------------------- frames */
@@ -104,16 +243,16 @@
   function showStatus() {
     const s = status();
     statusEl.textContent =
-      `${s.flying ? "Flying" : "Walking"}  ${s.height.toFixed(1)} m up\n` +
+      `${s.flying ? "Flying" : "Walking"}  ${s.height.toFixed(1)} m up  ${clockTime()}\n` +
       `${s.street ? s.street + "\n" : ""}` +
       `east ${s.east.toFixed(0)}  north ${s.north.toFixed(0)}  facing ${s.yaw.toFixed(0)}\n` +
       `${s.tiles} tiles, ${s.meshes} meshes${s.waiting ? ", " + s.waiting + " loading" : ""}`;
   }
 
   function frame(t, now, dt) {
-    const ahead = keyed("KeyW", "KeyS"), right = keyed("KeyD", "KeyA");
-    const up = keyed("KeyE", "KeyQ") + (held.has("Space") ? 1 : 0);
-    const run = held.has("ShiftLeft") || held.has("ShiftRight");
+    const ahead = Math.max(-1, Math.min(1, keyed("KeyW", "KeyS") + move.ahead)), right = Math.max(-1, Math.min(1, keyed("KeyD", "KeyA") + move.right));
+    const up = keyed("KeyE", "KeyQ") + (held.has("Space") ? 1 : 0) + (lift.up ? 1 : 0) - (lift.down ? 1 : 0);
+    const run = held.has("ShiftLeft") || held.has("ShiftRight") || move.run;
     dyaw += keyed("ArrowRight", "ArrowLeft") * KEY_DEG * dt;
     dpitch += keyed("ArrowUp", "ArrowDown") * KEY_DEG * 0.66 * dt;
     const at = mod._pon_step(dt, ahead, right, up, run ? 1 : 0, dyaw, dpitch);
@@ -132,6 +271,10 @@
   }
 
   async function boot() {
+    if (coarse) useTouch();
+    document.body.classList.toggle("no-status", !settings.hud);
+    if (settings.panel) document.body.classList.add("panel");
+    showSettings();
     wireInput();
     mod = await StrataLoader.load({
       script: "ponderosa.js", factory: "createPonderosa", wasm: "ponderosa.wasm", bytes: __WASM_BYTES__,
@@ -145,9 +288,9 @@
     const answer = await fetch("tiles/manifest.txt").catch(() => ({ok: false}));
     if (!answer.ok) throw Object.assign(new Error("The map did not download."), {code: "network"});
     const manifest = await answer.text();
-    const lat = parseFloat((/^latitude\s+(\S+)/m.exec(manifest) || [])[1]) || 40.5877;
+    latitude = parseFloat((/^latitude\s+(\S+)/m.exec(manifest) || [])[1]) || 40.5877;
     kit = StrataKit.create({
-      module: mod, canvas, idleOrbit: false, dprCap: 2,
+      module: mod, canvas, idleOrbit: false, dprCap: coarse ? 1.5 : 2,
       limits: {minPitch: -2, maxPitch: 2, minDist: 0.1, maxDist: 2},
       camera: {yaw: 0, pitch: 0, dist: 1, tx: 0, ty: 2, tz: 0},
       frame,
@@ -155,13 +298,14 @@
       onFatal: (code, message) => StrataLoader.fallback(code, message),
       onRestore: () => note("Reloading the map."),
     });
-    kit.setSun(Date.UTC(2026, 6, 15, 21, 0) / 1000, lat, -105.08);  // a midsummer afternoon, local time
+    kit.setSun(sunTime, latitude, -105.08);  // a midsummer afternoon, local time
     const text = mod.stringToNewUTF8(manifest);
-    // ?reach=<metres> narrows how far the map loads, and ?quality= sets the tier: a software renderer needs both.
-    const started = mod._pon_start(text, parseFloat(search.get("reach")) || 400);
+    // ?reach=<metres> narrows how far the map loads this visit, and ?quality= sets the tier: a software renderer needs both.
+    const started = mod._pon_start(text, radius);
     mod._free(text);
     if (!started) throw Object.assign(new Error("The map could not be read."), {code: "engine"});
-    window.ponderosa = {status, kit, travel: null};
+    mod._pon_set_lamps(settings.lamps ? 1 : 0);
+    window.ponderosa = {status, kit, settings, night: () => JSON.parse(mod.UTF8ToString(mod._pon_night()))};
     kit.start();
   }
 

@@ -739,6 +739,24 @@ static void testScript() {
     CHECK(ponderosa::expectHolds("100.4", {"near", "100", "0.5"}) && !ponderosa::expectHolds("101", {"near", "100", "0.5"}));
 }
 
+static void testStartAlongStreet() {
+    streetkit::Streets streets;
+    double east = 100, north = 105;
+    float yaw = 0;
+    CHECK(!ponderosa::startAlongStreet(streets, east, north, yaw));  // no roads: nothing changes
+    CHECK(east == 100 && north == 105);
+    streets.addName(0, "Oak St");
+    streets.roads.push_back({0, {0, 100, 200, 100}});  // an east-west road, 5 m south of the start
+    CHECK(ponderosa::startAlongStreet(streets, east, north, yaw));
+    CHECK(std::fabs(east - 120) < 1e-6 && std::fabs(north - 100) < 1e-6);  // on the road, 20 m along
+    CHECK(std::fabs(yaw - 90) < 1e-3);  // facing east, down the road
+    east = 100; north = 400;
+    CHECK(!ponderosa::startAlongStreet(streets, east, north, yaw));  // 300 m from any road: too far to snap
+    streets.roads.push_back({0, {100, 390, 100, 300}});  // a road running south
+    CHECK(ponderosa::startAlongStreet(streets, east, north, yaw));
+    CHECK(std::fabs(yaw - 180) < 1e-3 && std::fabs(north - 390 + 20) < 1e-6);
+}
+
 int main() {
     testScript();
     testBigMap();
@@ -749,6 +767,7 @@ int main() {
     testStreaming();
     testLandmarks();
     testStreetSearch();
+    testStartAlongStreet();
     testPlacesWalk();
     testTimePresets();
     testStartMap();
