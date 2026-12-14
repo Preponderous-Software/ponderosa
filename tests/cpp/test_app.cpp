@@ -105,6 +105,14 @@ static void testStartMap() {
         CHECK(apart);
         CHECK(l.glyph >= 8 && l.footerGlyph >= 8 && l.footerY + l.footerGlyph <= H);
     }
+    // The minimap: a grid-held centre, clamped size, and an arrow that points the way the player faces.
+    CHECK(minimapSize(1280, 720) == 180 && minimapSize(320, 240) == 120 && minimapSize(3840, 2160) == 220);
+    const MapView mv = minimapView(0, 0, 150, 493560.2, 4492992.3, 3);
+    CHECK(std::fabs(mv.toX(493560.2) - 75) <= 1.5f && std::fabs(mv.toY(4492992.3) - 75) <= 1.5f);
+    const MapView mv2 = minimapView(0, 0, 150, 493560.2 + 10, 4492992.3, 3);  // a few metres on: the same land, same cells
+    CHECK(mv2.west == mv.west && mv2.north == mv.north);
+    const auto north = headingArrow(100, 100, 0), east = headingArrow(100, 100, 90);
+    CHECK(north.back().y < 100 && std::fabs(north.back().x + 2.5f - 100) < 0.01f && east.back().x > 100 && std::fabs(east.back().y + 2.5f - 100) < 0.01f);
     CHECK(startLayout(1280, 720, box).listRows() >= 15);  // Continue, Old Town and every shipped landmark fit at the usual size
 }
 
@@ -250,9 +258,11 @@ static void testWalking() {
             chosen.fov = 95;
             chosen.panel = false;
             chosen.invertLook = true;
+            chosen.minimap = false;
             const ponderosa::Settings back = ponderosa::parseSettings(ponderosa::formatSettings(chosen));
             CHECK(std::fabs(back.flySpeed - chosen.flySpeed) < 0.01f && back.viewRadius == 1200 && back.fov == 95 && !back.panel);
-            CHECK(std::fabs(back.sensitivity - chosen.sensitivity) < 0.001f && back.invertLook);
+            CHECK(std::fabs(back.sensitivity - chosen.sensitivity) < 0.001f && back.invertLook && !back.minimap);
+            CHECK(ponderosa::parseSettings("panel 0\n").minimap);  // an old file keeps the minimap on
             const ponderosa::Settings bad = ponderosa::parseSettings("fly_speed 99999\nfov banana\nmystery 3\nview_radius -5\n");
             CHECK(bad.flySpeed == ponderosa::kMaxFlySpeed && bad.fov == 70 && bad.viewRadius == ponderosa::kMinViewRadius);
             CHECK(ponderosa::parseSettings("").flySpeed == 20);

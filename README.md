@@ -54,6 +54,7 @@ Press **H** in the window to see the controls at any time.
 | R | Back to where you started |
 | `[` and `]` | Time of day |
 | P | Save a screenshot |
+| M | Show or hide the minimap in the corner (remembered) |
 | Tab | Hide the status panel |
 | Backspace | Put every setting back to its default |
 | Esc | Free the mouse. A click takes it back, and Esc again quits. |
@@ -61,7 +62,7 @@ Press **H** in the window to see the controls at any time.
 Flying stops at the edge of the overview, up to 400 m above the ground, and you can only land where there are tiles.
 A longer view costs frames, and the panel in the corner shows the frame rate as you change it.
 
-Speed, view, sensitivity, field of view, the panel, whether the mouse is inverted, and where you stopped (the next
+Speed, view, sensitivity, field of view, the panel, the minimap, whether the mouse is inverted, and where you stopped (the next
 launch continues from there; R still returns to the start point) are remembered between runs, in
 `%APPDATA%\ponderosa\settings.txt` on Windows (`$XDG_CONFIG_HOME/ponderosa/settings.txt`, else
 `~/.config/ponderosa/settings.txt`, elsewhere). `ponderosa --help` lists the command-line

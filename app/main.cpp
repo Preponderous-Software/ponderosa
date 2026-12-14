@@ -31,7 +31,7 @@ double ms(Clock::time_point from) { return std::chrono::duration<double, std::mi
 constexpr int kA = 4, kD = 7, kE = 8, kF = 9, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kRightCtrl = 228, kMinus = 45, kEquals = 46, k9 = 38, k0 = 39, kComma = 54, kPeriod = 55, kTab = 43, kPageUp = 75, kPageDown = 78, kH = 11, kI = 12, kR = 21, kZ = 29, kBackspace = 42, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48,
               kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
-constexpr int kEnter = 40, kKeypadEnter = 88, k1 = 30;
+constexpr int kM = 16, kEnter = 40, kKeypadEnter = 88, k1 = 30;
 constexpr float kGlyph = 16, kLineGap = 22;  // HUD text, in pixels
 
 constexpr const char* kUsage =
@@ -52,6 +52,7 @@ constexpr const char* kUsage =
     "  --walk-ahead S     walk forward first, --run to run\n"
     "  --pass-east M --pass-north M  move in a straight line; fails if no tile unloaded\n"
     "  --bench FRAMES     time a full turn\n"
+    "  --minimap          draw the corner minimap in a screenshot\n"
     "  --start-screen     draw the start screen; --east/--north mark \"you were here\", --start-pick N selects a row\n"
     "\n"
     "Press H in the window for the controls.\n";
@@ -62,7 +63,7 @@ struct Args {
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = 40, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
     int width = 1280, height = 720, bench = 0, startPick = 0;
-    bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false, startScreen = false;  // startGiven: a flag chose where to start
+    bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false, startScreen = false, minimap = false;  // startGiven: a flag chose where to start
 };
 
 bool parse(int argc, char** argv, Args& a) {
@@ -72,7 +73,7 @@ bool parse(int argc, char** argv, Args& a) {
             std::fputs(kUsage, stdout);
             std::exit(0);
         }
-        const bool flag = k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--start-screen";
+        const bool flag = k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--start-screen" || k == "--minimap";
         if (!flag && k.rfind("--", 0) == 0 && i + 1 >= argc) {
             std::fprintf(stderr, "ponderosa: %s needs a value (--help lists the options)\n", k.c_str());
             return false;
@@ -115,6 +116,7 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--run") a.run = true;
         else if (k == "--hud") a.hud = true;
         else if (k == "--start-screen") a.startScreen = true;
+        else if (k == "--minimap") a.minimap = true;
         else if (k == "--start-pick") a.startPick = std::atoi(val());
         else if (k == "--screenshot") a.screenshot = val();
         else {
@@ -267,7 +269,7 @@ int main(int argc, char** argv) {
     int w = a.width, h = a.height;
     bool flying = a.fly, hud = a.hud || (!a.headless && saved.panel);
     float flySpeed = saved.flySpeed, walkSpeed = saved.walkSpeed, sensitivity = saved.sensitivity, fov = saved.fov, zoom = 1, fps = 60;
-    bool invertLook = saved.invertLook;
+    bool invertLook = saved.invertLook, minimap = a.headless ? a.minimap : saved.minimap;
     bool helpOpen = !a.headless, helpAtStart = helpOpen, mouseHeld = false, hurrying = false;
     std::string note;  // a passing message: what just happened, or why it did not
     float noteLeft = 0;
@@ -432,6 +434,42 @@ int main(int argc, char** argv) {
         }
         return check(strata_submit_text(engine, labels.data(), static_cast<int32_t>(labels.size())), "start text");
     };
+
+    // ---- The corner minimap: the land around the player, the landmarks near, and an arrow for the way they face. ----
+    std::vector<StrataRect> miniRects;
+    ponderosa::MapView miniFor;
+    float miniSize = 0;
+    auto drawMinimap = [&]() -> bool {
+        if (!minimap || overview.empty()) return true;
+        const float size = ponderosa::minimapSize(w, h), margin = 10;
+        const double east = origin.ix * static_cast<double>(manifest.tileSize) + walker.x;
+        const double north = (origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z;
+        const ponderosa::MapView view = ponderosa::minimapView(static_cast<float>(w) - size - margin, static_cast<float>(h) - size - margin, size, east, north, 3);
+        if (size != miniSize || view.west != miniFor.west || view.north != miniFor.north || view.x != miniFor.x || view.y != miniFor.y) {
+            miniSize = size;
+            miniFor = view;
+            miniRects.clear();
+            for (const auto& c : ponderosa::mapCells(overview, view, 3, 24))
+                miniRects.push_back({c.x, c.y, c.w, c.h, {static_cast<float>(c.r) / 255.0f, static_cast<float>(c.g) / 255.0f, static_cast<float>(c.b) / 255.0f, 1}});
+        }
+        std::vector<StrataRect> shapes;
+        shapes.push_back({view.x - 2, view.y - 2, size + 4, size + 4, {0, 0, 0, 0.85f}});
+        if (!check(strata_submit_rects(engine, shapes.data(), 1), "minimap frame") ||
+            !check(strata_submit_rects(engine, miniRects.data(), static_cast<int32_t>(miniRects.size())), "minimap"))
+            return false;
+        shapes.clear();
+        for (const auto& m : landmarks) {
+            const float px = view.toX(m.east), py = view.toY(m.north);
+            if (px < view.x + 3 || py < view.y + 3 || px > view.x + size - 3 || py > view.y + size - 3) continue;
+            shapes.push_back({px - 3, py - 3, 6, 6, {0.02f, 0.02f, 0.02f, 1}});
+            shapes.push_back({px - 2, py - 2, 4, 4, {0.9f, 0.55f, 0.1f, 1}});
+        }
+        for (const auto& c : ponderosa::headingArrow(view.toX(east), view.toY(north), walker.yawDeg))
+            shapes.push_back({c.x, c.y, c.w, c.h, {static_cast<float>(c.r) / 255.0f, static_cast<float>(c.g) / 255.0f, static_cast<float>(c.b) / 255.0f, 1}});
+        if (!check(strata_submit_rects(engine, shapes.data(), static_cast<int32_t>(shapes.size())), "minimap marks")) return false;
+        const StrataText north8{view.x + size / 2 - 4, view.y + 3, 8, STRATA_TEXT_SHADOW, {1, 1, 1, 1}, "N"};
+        return check(strata_submit_text(engine, &north8, 1), "minimap north");
+    };
     auto overlay = [&]() -> bool {
         const float yellow[4] = {1, 0.9f, 0.5f, 1};
         if (noteLeft > 0 && !writeLines((static_cast<float>(w) - static_cast<float>(note.size()) * kGlyph) / 2, static_cast<float>(h) - 48, note, yellow))
@@ -448,6 +486,7 @@ int main(int argc, char** argv) {
                 !writeLines(panel.x + 8, 14, ponderosa::kHelpText, white))
                 return false;
         }
+        if (!drawMinimap()) return false;
         if (!hud) return true;
         // Shift's speed while it is held and the player is moving, the cruising speed otherwise.
         const float cruise = flying ? flySpeed : walkSpeed;
@@ -634,7 +673,7 @@ int main(int argc, char** argv) {
                     say(invertLook ? "Mouse look inverted" : "Mouse look normal");
                 } else if (e.scancode == kBackspace) {
                     const bool undoing = undoLeft > 0;
-                    if (!undoing) beforeReset = {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook};
+                    if (!undoing) beforeReset = {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, minimap};
                     const ponderosa::Settings d = undoing ? beforeReset : ponderosa::Settings{};
                     undoLeft = undoing ? 0 : 3;
                     flySpeed = d.flySpeed;
@@ -642,6 +681,7 @@ int main(int argc, char** argv) {
                     sensitivity = d.sensitivity;
                     fov = d.fov;
                     invertLook = d.invertLook;
+                    minimap = d.minimap;
                     hud = d.panel;
                     stream.setLoadRadius(d.viewRadius);
                     say(undoing ? "Your settings are back" : "Settings back to the defaults: Backspace again to undo");
@@ -669,6 +709,9 @@ int main(int argc, char** argv) {
                 } else if (e.scancode == kH) {
                     helpOpen = !helpOpen;
                     helpAtStart = false;
+                } else if (e.scancode == kM) {
+                    minimap = !minimap;
+                    say(minimap ? "Minimap on: M hides it" : "Minimap hidden: M brings it back");
                 } else if (e.scancode == kTab) {
                     hud = !hud;
                     if (!hud) say("Panel hidden: Tab brings it back");
@@ -771,7 +814,7 @@ int main(int argc, char** argv) {
             running = false;
         if (stream.loads() != loadsBefore) sinceLoad = 0;
     }
-    ponderosa::Settings ending{flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook};
+    ponderosa::Settings ending{flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, minimap};
     ending.hasSpot = true;
     ending.spotEast = static_cast<float>(origin.ix * static_cast<double>(manifest.tileSize) + walker.x - manifest.startEast);
     ending.spotNorth = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z - manifest.startNorth);
