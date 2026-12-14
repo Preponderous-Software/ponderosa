@@ -1,4 +1,4 @@
-"""Fails if a Windows build needs a Visual C++ runtime or names a folder on the build machine: uv run --with pefile python tools/check_exe.py old-town-walk.exe"""
+"""Fails if a Windows build needs a Visual C++ runtime or names a folder on the build machine: uv run --with pefile python tools/check_exe.py ponderosa.exe"""
 
 from __future__ import annotations
 
