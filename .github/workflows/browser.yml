@@ -42,7 +42,7 @@ jobs:
           cmake --build build-web -j "$(nproc)"
 
       - name: Assemble the site (fails on a source map or a build path)
-        run: uv run --python 3.12 python tools/build_site.py build-web build/tiles web-site
+        run: uv run --python 3.12 python tools/build_site.py build-web build/tiles web-site --streets data/test-streets.txt
 
       - uses: actions/setup-node@v4
         with:
@@ -59,11 +59,14 @@ jobs:
           python3 -m http.server 8080 --bind 127.0.0.1 --directory web-site > http.log 2>&1 &
           sleep 1
           node web/smoke/smoke.cjs "http://127.0.0.1:8080/?quality=0&reach=250" smoke-out
+          node web/smoke/smoke.cjs "http://127.0.0.1:8080/?quality=0&reach=250" smoke-out-phone --phone
 
       - name: Upload smoke screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: web-smoke
-          path: smoke-out/
+          path: |
+            smoke-out/
+            smoke-out-phone/
           if-no-files-found: ignore

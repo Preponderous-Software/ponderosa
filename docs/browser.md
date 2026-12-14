@@ -1,7 +1,7 @@
 # Ponderosa in the browser
 
 A first browser build: the same Strata engine (WebGL 2 backend and web kit) and streetkit stream as the desktop
-viewer, in a page with a canvas, keyboard and mouse look, and a status panel. It plays the small test-area tile
+viewer, in a page with a canvas, keyboard and mouse look, touch controls for phones, and a status panel. It plays the small test-area tile
 set that `ponderosa build` makes (`build/tiles`), not the Fort Collins city.
 
 ## Build and run locally
@@ -12,14 +12,16 @@ export PATH=$EMSDK/upstream/emscripten:$PATH        # emsdk 6.0.11, Strata's pin
 uv run ponderosa build                              # the test-area tiles
 emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
 cmake --build build-web -j4                         # ponderosa.js + ponderosa.wasm
-python3 tools/build_site.py build-web build/tiles web-site
+python3 tools/build_site.py build-web build/tiles web-site --streets data/test-streets.txt
 python3 -m http.server 8080 --directory web-site
 ```
 
 `tools/build_site.py` gzips each tile, copies the page and the web kit, and refuses a site that contains a source map
 or a build machine's path. `node web/smoke/smoke.cjs "http://127.0.0.1:8080/?quality=0&reach=250" out` plays it in
 headless Chromium (after `npm ci` in `web/smoke`): first frame, W to walk, a mouse drag to turn, F and E to fly, R to
-return, and the status panel's text. The `Browser build` workflow runs the same steps on pull requests; it deploys
+return, the time-of-day keys and lamps, the settings and their persistence, and the status panel's text. Add `--phone`
+for an iPhone 13 profile with real touch events: the stick, a second finger looking, Jump, Fly and the climb arrows,
+and that the controls fit at four phone sizes. The `Browser build` workflow runs the same steps on pull requests; it deploys
 nothing.
 
 ## Layout
@@ -64,8 +66,19 @@ no page ever downloads the city. What changes is hosting and size, which are dec
   once at start and passed to `Stream::showOverview`.
 - The load radius is what bounds the memory: `?reach=<metres>` sets it, and Strata's `?quality=` sets the tier.
 
-## Not in this first build
+## Page features
 
-Night and lamps, the places panel and guided walk, the corner and large maps, bookmarks, touch controls, share links
-and settings are desktop-only for now. Old Town Walk's `web/page.js` has working versions of most of them on the same
-engine calls, and is the model for adding them.
+- **Start:** the map's start point can be inside a building, so the walk begins 20 m down the nearest street, facing
+  along it (`startAlongStreet`, unit-tested). That needs street names in the manifest: `data/test-streets.txt` is the
+  public street data for the small test area, appended by `build_site.py --streets`.
+- **Phones:** a stick (the rim runs), drag anywhere else to look, Jump, Fly with climb and descend arrows; the drawing
+  buffer is capped at 1.5x on a touch screen.
+- **Time of day:** 1 to 4 (Dawn, Noon, Dusk, Night), `[` and `]` for half an hour, and buttons in the Controls panel (H).
+  Lamps light at night through streetkit's `NightView`.
+- **Settings** (view distance, look sensitivity, invert, lamps, status box, panel) are kept in the browser's
+  `localStorage`; `?reach=` overrides the view distance for one visit.
+
+## Not in this build
+
+The places panel and guided walk, the corner and large maps, bookmarks and share links are desktop-only for now. Old Town
+Walk's `web/page.js` has working versions of most of them on the same engine calls, and is the model for adding them.

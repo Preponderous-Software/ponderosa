@@ -2,33 +2,106 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Ponderosa</title>
 <meta name="description" content="Walk or fly through Fort Collins, Colorado, in 3D, built from open map and elevation data.">
 <style>
   :root {
-    --bg: #101820; --panel: rgba(16, 24, 32, 0.84); --line: #41586b; --text: #f2f5f7; --accent: #f2b84b;
+    --bg: #101820; --panel: rgba(16, 24, 32, 0.84); --line: #41586b; --text: #f2f5f7; --dim: #c1ccd4;
+    --accent: #f2b84b; --btn: rgba(32, 46, 58, 0.88); --btn-on: #7a5413;
     --sk-loader-bg: var(--bg); --sk-loader-fg: var(--text); --sk-loader-panel: var(--panel); --sk-loader-accent: var(--accent);
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
-    font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-user-select: none; user-select: none; }
+    font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   canvas#view { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; outline: none; background: #000; cursor: grab; }
-  #brand, #status, #help { position: absolute; left: 8px; background: var(--panel); border-radius: 10px; padding: 6px 10px; }
-  #brand { top: 8px; font-weight: 800; }
-  #status { top: 52px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre; pointer-events: none; }
-  #help { bottom: 8px; font-size: 12px; max-width: calc(100% - 16px); }
-  #note { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: var(--panel); border-radius: 10px; padding: 6px 12px; display: none; }
-  body.no-status #status { display: none; }
+  button { font: inherit; color: var(--text); background: var(--btn); border: 2px solid var(--line); border-radius: 14px;
+    min-width: 48px; min-height: 48px; padding: 0 12px; cursor: pointer; touch-action: manipulation; font-weight: 700; }
+  button:active { filter: brightness(1.4); }
+  button[aria-pressed="true"] { background: var(--btn-on); border-color: var(--accent); }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); }
+  #top { position: absolute; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right)); display: flex; gap: 8px; align-items: center; pointer-events: none; }
+  #top > * { pointer-events: auto; }
+  #brand { margin-right: auto; font-weight: 800; background: var(--panel); border-radius: 10px; padding: 6px 10px; }
+  #status { position: absolute; left: max(8px, env(safe-area-inset-left)); top: calc(max(8px, env(safe-area-inset-top)) + 56px);
+    font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre; background: var(--panel); border-radius: 10px;
+    padding: 6px 10px; pointer-events: none; }
+  #hint { position: absolute; left: 8px; bottom: 8px; background: var(--panel); border-radius: 10px; padding: 6px 10px; font-size: 12px; max-width: calc(100% - 16px); }
+  body.touch #hint, body.no-status #status { display: none; }
+  #note { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: var(--panel); border-radius: 10px; padding: 6px 12px; display: none; max-width: calc(100% - 16px); text-align: center; }
+  body.touch #note { top: 122px; }
+  /* Touch: a stick on the left, climb and descend (or jump) on the right; drag anywhere else to look. */
+  #stick { position: absolute; display: none; width: 132px; height: 132px; border-radius: 50%; touch-action: none;
+    left: max(18px, env(safe-area-inset-left)); bottom: max(28px, env(safe-area-inset-bottom));
+    background: var(--panel); border: 2px solid var(--line); }
+  #knob { position: absolute; left: 40px; top: 40px; width: 52px; height: 52px; border-radius: 50%; background: var(--accent); opacity: 0.92; pointer-events: none; }
+  #height { position: absolute; display: none; flex-direction: column; gap: 12px;
+    right: max(18px, env(safe-area-inset-right)); bottom: max(32px, env(safe-area-inset-bottom)); }
+  #height button { width: 64px; height: 64px; font-size: 24px; padding: 0; touch-action: none; }
+  #jumpBtn { position: absolute; display: none; width: 76px; height: 76px; border-radius: 50%; padding: 0;
+    right: max(18px, env(safe-area-inset-right)); bottom: max(32px, env(safe-area-inset-bottom)); touch-action: none; }
+  body.touch #stick { display: block; }
+  body.touch.flying #height { display: flex; }
+  body.touch:not(.flying) #jumpBtn { display: block; }
+  #panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 420px); max-height: 90vh; max-height: 90dvh;
+    overflow-y: auto; background: rgba(16, 24, 32, 0.97); border: 2px solid var(--line); border-radius: 18px; padding: 16px 18px; display: none; z-index: 4; }
+  body.panel #panel { display: block; }
+  #panel h2 { margin: 0 0 8px; font-size: 18px; }
+  #panel h3 { margin: 14px 0 6px; font-size: 14px; color: var(--accent); }
+  #panel .keys, #panel .fingers { display: none; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: 14px; }
+  #panel dt { font-weight: 700; color: var(--accent); } #panel dd { margin: 0; color: var(--dim); }
+  body:not(.touch) #panel .keys { display: grid; } body.touch #panel .fingers { display: grid; }
+  body.touch .desktop-only { display: none; }
+  .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .presets button { padding: 0 4px; min-height: 44px; }
+  .row { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+  .row label, .row .name { flex: 1; }
+  .row output { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+  .row button { width: 48px; padding: 0; font-size: 20px; }
+  .row input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--accent); }
+  #panelClose { width: 100%; margin-top: 12px; background: var(--btn-on); border-color: var(--accent); }
+  noscript p { position: fixed; inset: auto 16px 16px; margin: 0; padding: 14px; background: #111; color: #fff; border-radius: 12px; }
 </style>
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="A 3D view of Fort Collins"></canvas>
-<div id="brand">Ponderosa</div>
+<div id="top">
+  <div id="brand">Ponderosa</div>
+  <button id="flyBtn" aria-pressed="false" aria-label="Fly">Fly</button>
+  <button id="panelBtn" aria-label="Controls and settings">Controls</button>
+</div>
 <pre id="status" aria-live="off">Loading</pre>
 <div id="note" role="status"></div>
-<div id="help">Click to look around with the mouse. W A S D move, Shift runs, Space jumps, F flies (E up, Q down), R returns to the start, Tab hides this panel.</div>
-<noscript><p style="position:fixed;inset:auto 16px 16px;margin:0;padding:14px;background:#111;color:#fff;border-radius:12px">Ponderosa needs JavaScript. Turn it on for this site, then reload.</p></noscript>
+<div id="hint">Drag or click to look. W A S D move, Shift runs, Space jumps, F flies (E up, Q down), R returns to the start, [ ] change the time, H opens the controls, Tab hides the status.</div>
+<div id="stick" aria-label="Move"><div id="knob"></div></div>
+<div id="height"><button id="upBtn" aria-label="Climb">&#9650;</button><button id="downBtn" aria-label="Descend">&#9660;</button></div>
+<button id="jumpBtn" aria-label="Jump">Jump</button>
+<div id="panel" role="dialog" aria-label="Controls and settings">
+  <h2>Ponderosa</h2>
+  <dl class="keys">
+    <dt>W A S D</dt><dd>Walk. Shift runs</dd><dt>Mouse</dt><dd>Drag to look</dd><dt>Space</dt><dd>Jump</dd>
+    <dt>F, E, Q</dt><dd>Fly, climb, descend</dd><dt>R</dt><dd>Back to the start</dd>
+    <dt>1 to 4, [ ]</dt><dd>Time of day, an hour earlier or later</dd><dt>H, Tab</dt><dd>This panel, the status box</dd>
+  </dl>
+  <dl class="fingers">
+    <dt>Left stick</dt><dd>Walk. Push it to the edge to run</dd><dt>Drag</dt><dd>Anywhere else to look around</dd>
+    <dt>Jump, Fly</dt><dd>Jump; or fly, then use the arrows to climb and descend</dd>
+  </dl>
+  <h3>Time of day</h3>
+  <div class="presets" id="timePresets" role="group" aria-label="Time of day presets">
+    <button data-time="0">Dawn</button><button data-time="1">Noon</button><button data-time="2">Dusk</button><button data-time="3">Night</button>
+  </div>
+  <div class="row"><span class="name">Time</span><button id="earlierBtn" aria-label="An hour earlier">&#8722;</button><output id="clock">15:00</output><button id="laterBtn" aria-label="An hour later">+</button></div>
+  <div class="row"><label for="lamps">Street lamps at night</label><input type="checkbox" id="lamps" checked></div>
+  <h3>Settings</h3>
+  <div class="row"><span class="name">View distance</span><button id="viewLess" aria-label="Shorter view">&#8722;</button><output id="viewOut"></output><button id="viewMore" aria-label="Longer view">+</button></div>
+  <div class="row desktop-only"><span class="name">Look sensitivity</span><button id="senseLess" aria-label="Less sensitive">&#8722;</button><output id="senseOut"></output><button id="senseMore" aria-label="More sensitive">+</button></div>
+  <div class="row"><label for="invert">Invert looking up and down</label><input type="checkbox" id="invert"></div>
+  <button id="panelClose">Close</button>
+</div>
+<noscript><p>Ponderosa needs JavaScript. Turn it on for this site, then reload.</p></noscript>
 <script src="strata-loader.js"></script>
 <script src="strata-kit.js"></script>
 <script src="page.js"></script>

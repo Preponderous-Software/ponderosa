@@ -1,9 +1,11 @@
 """Assembles the site the browser plays, and refuses one that names the machine it was built on.
 
-  python tools/build_site.py <build-web> <tiles> <out>
+  python tools/build_site.py <build-web> <tiles> <out> [--streets FILE]
 
 The tiles go up gzipped, at level 9, and the page unpacks them, so they stay small on any host and
-nothing has to compress them on the way. It uses only the standard library.
+nothing has to compress them on the way. `--streets` appends a file of `street`, `road` and `sign` lines to the manifest
+(data/test-streets.txt names the streets of the small test area, which `ponderosa build` leaves unnamed). It uses only the
+standard library.
 """
 
 from __future__ import annotations
@@ -32,6 +34,9 @@ def strata_source(build: Path) -> Path:
 
 
 def main(argv: list[str]) -> int:
+    streets = None
+    if len(argv) == 6 and argv[4] == "--streets":
+        streets, argv = Path(argv[5]), argv[:4]
     if len(argv) != 4:
         print(__doc__, file=sys.stderr)
         return 2
@@ -51,7 +56,10 @@ def main(argv: list[str]) -> int:
     for name in ("strata-kit.js", "strata-loader.js"):
         shutil.copy(kit / name, out / name)
     shutil.copy(ROOT / "docs" / "images" / "street.png", out / "poster.png")
-    shutil.copy(tiles / "manifest.txt", out / "tiles" / "manifest.txt")
+    manifest = (tiles / "manifest.txt").read_text()
+    if streets:
+        manifest = manifest.rstrip("\n") + "\n" + streets.read_text()
+    (out / "tiles" / "manifest.txt").write_text(manifest)
     raw = packed = 0
     for tile in sorted(tiles.glob("*.tile")):
         data = tile.read_bytes()

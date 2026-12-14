@@ -66,7 +66,7 @@ if(EMSCRIPTEN)
   string(APPEND _incoming ",websocket,wasmBinary")
   set(_exports "_malloc,_free,_sk_init,_sk_restore,_sk_kit_version,_sk_resize,_sk_set_quality,_sk_set_camera,_sk_set_sun")
   string(APPEND _exports ",_sk_view_proj,_sk_stats,_sk_frame")
-  string(APPEND _exports ",_pon_start,_pon_tile,_pon_step,_pon_toggle_fly,_pon_set_radius,_pon_status,_pon_jump,_pon_go_to_start")
+  string(APPEND _exports ",_pon_start,_pon_tile,_pon_step,_pon_toggle_fly,_pon_set_radius,_pon_status,_pon_jump,_pon_go_to_start,_pon_set_lamps,_pon_night")
   target_link_options(ponderosa-web PRIVATE
     -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sENVIRONMENT=web -sMODULARIZE=1 -sEXPORT_NAME=createPonderosa
     -sSTACK_SIZE=1MB -sINITIAL_MEMORY=96MB

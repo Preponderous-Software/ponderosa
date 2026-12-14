@@ -1,6 +1,6 @@
 // Smoke test for Ponderosa's browser build in headless Chromium (Playwright).
 //
-//   node web/smoke/smoke.cjs <url> <out-dir>
+//   node web/smoke/smoke.cjs <url> <out-dir> [--phone]
 //
 // Plays the way a person does, with real key presses and mouse moves through the browser's input layer: waits for the
 // first frame, checks the frame is not flat, walks forward and checks the player moved, looks around with the mouse,
@@ -8,11 +8,12 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { chromium } = require('playwright');
+const { chromium, devices } = require('playwright');
 
-const [url, outDir] = process.argv.slice(2);
+const phone = process.argv.includes('--phone');  // an iPhone 13 with a touch screen, instead of a desktop with a mouse
+const [url, outDir] = process.argv.slice(2).filter((a) => a !== '--phone');
 if (!url || !outDir) {
-  console.error('usage: smoke.cjs <url> <out-dir>');
+  console.error('usage: smoke.cjs <url> <out-dir> [--phone]');
   process.exit(2);
 }
 fs.mkdirSync(outDir, { recursive: true });
@@ -78,7 +79,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const browser = await chromium.launch({
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
   });
-  const context = await browser.newContext({ viewport: { width: 960, height: 540 } });
+  const context = await browser.newContext(
+    phone ? { ...devices['iPhone 13'], hasTouch: true } : { viewport: { width: 960, height: 540 } });
   const page = await context.newPage();
   const errors = [], tiles = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -126,38 +128,198 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const startShot = await frame('start');
     check(colours(startShot) > 30, `the first frame is not flat (${colours(startShot)} colours)`);
 
-    // Walk forward with the real key and read how far it went.
+    // The start is on a street, facing along it, not inside a building or a pole.
+    check(first.street !== '', `the start is on a street: ${JSON.stringify(first.street)}`);
+    check(Math.abs(first.height - 1.7) < 1.5, `and on the ground (${first.height} m up)`);
     await page.focus('#view');
-    await page.keyboard.down('KeyW');
-    await sleep(4000);
-    await page.keyboard.up('KeyW');
-    const walked = await status();
-    const moved = Math.hypot(walked.x - first.x, walked.z - first.z);
-    check(moved > 1, `W walks forward (${moved.toFixed(1)} m)`);
+    if (!phone) {
+      // Walk forward with the real key and read how far it went.
+      await page.keyboard.down('KeyW');
+      await sleep(4000);
+      await page.keyboard.up('KeyW');
+      const walked = await status();
+      const moved = Math.hypot(walked.x - first.x, walked.z - first.z);
+      check(moved > 1, `W walks forward (${moved.toFixed(1)} m)`);
 
-    // Look with the mouse: a drag across the canvas turns the player.
-    await page.mouse.move(480, 270);
-    await page.mouse.down();
-    await page.mouse.move(580, 270, { steps: 5 });
-    await page.mouse.up();
-    await sleep(500);
-    const turned = await status();
-    check(Math.abs(turned.yaw - walked.yaw) > 5, `the mouse turns the view (${walked.yaw} to ${turned.yaw})`);
+      // Look with the mouse: a drag across the canvas turns the player.
+      await page.mouse.move(480, 270);
+      await page.mouse.down();
+      await page.mouse.move(580, 270, { steps: 5 });
+      await page.mouse.up();
+      await sleep(500);
+      const turned = await status();
+      check(Math.abs(turned.yaw - walked.yaw) > 5, `the mouse turns the view (${walked.yaw} to ${turned.yaw})`);
 
-    // F takes off, and flight climbs; F again lands.
-    await page.keyboard.press('KeyF');
-    await page.keyboard.down('KeyE');
-    await sleep(2500);
-    await page.keyboard.up('KeyE');
-    const up = await status();
-    check(up.flying === 1 && up.height > 5, `F flies and E climbs (${up.height} m up)`);
-    await page.keyboard.press('KeyF');
-    await sleep(1500);
-    check((await status()).flying === 0, 'F lands');
-    await page.keyboard.press('KeyR');
-    await sleep(500);
-    const home = await status();
-    check(Math.hypot(home.x - first.x, home.z - first.z) < 3, 'R returns to the start');
+      // F takes off, and flight climbs; F again lands.
+      await page.keyboard.press('KeyF');
+      await page.keyboard.down('KeyE');
+      await sleep(2500);
+      await page.keyboard.up('KeyE');
+      const up = await status();
+      check(up.flying === 1 && up.height > 5, `F flies and E climbs (${up.height} m up)`);
+      check(await page.locator('#flyBtn').getAttribute('aria-pressed') === 'true', 'the Fly button shows it');
+      await page.keyboard.press('KeyF');
+      await sleep(1500);
+      check((await status()).flying === 0, 'F lands');
+      await page.keyboard.press('KeyR');
+      await sleep(500);
+      const home = await status();
+      check(Math.hypot(home.x - first.x, home.z - first.z) < 3 && Math.abs(home.yaw - first.yaw) < 3, 'R returns to the start, facing the same way');
+    } else {
+      const cdp = await context.newCDPSession(page);
+      const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+      const middle = async (sel) => {
+        const b = await page.locator(sel).boundingBox();
+        return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+      };
+      const view = page.viewportSize();
+      check(await page.evaluate(() => document.body.classList.contains('touch')), 'a phone gets the touch controls');
+      check(await page.locator('#hint').isHidden(), 'and no keyboard hint');
+      for (const sel of ['#flyBtn', '#panelBtn', '#stick', '#jumpBtn']) {
+        const b = await page.locator(sel).boundingBox();
+        check(b && b.width >= 44 && b.height >= 44 && b.x >= 0 && b.y >= 0 && b.x + b.width <= view.width && b.y + b.height <= view.height,
+          `${sel} is on screen and big enough`);
+      }
+      const canvas = await page.locator('#view').boundingBox();
+      check(canvas.width === view.width && canvas.height === view.height, `the canvas fills the ${view.width}x${view.height} screen`);
+      const dpr = await page.evaluate(() => ({ dpr: devicePixelRatio, w: document.getElementById('view').width, h: document.getElementById('view').height }));
+      check(dpr.w <= Math.ceil(view.width * 1.5) + 1 && dpr.w >= view.width, `the drawing buffer is capped for a phone (${dpr.w}x${dpr.h} at ${dpr.dpr}x)`);
+      // The stick walks while a second finger looks.
+      const c = await middle('#stick');
+      const before = await status();
+      await touch('touchStart', [{ x: c.x, y: c.y, id: 1 }]);
+      await touch('touchMove', [{ x: c.x, y: c.y - 40, id: 1 }]);
+      await touch('touchStart', [{ x: c.x, y: c.y - 40, id: 1 }, { x: 300, y: 300, id: 2 }]);
+      for (let i = 1; i <= 6; i++) {
+        await touch('touchMove', [{ x: c.x, y: c.y - 40, id: 1 }, { x: 300 - i * 6, y: 300, id: 2 }]);
+        await sleep(120);
+      }
+      await sleep(2500);
+      await touch('touchEnd', []);
+      const after = await status();
+      const moved = Math.hypot(after.x - before.x, after.z - before.z);
+      check(moved > 0.5, `the stick walks (${moved.toFixed(1)} m)`);
+      check(Math.abs(after.yaw - before.yaw) > 3, `a second finger looks at the same time (${before.yaw} to ${after.yaw})`);
+      await sleep(600);
+      const stopped = await status();
+      await sleep(800);
+      const still = await status();
+      check(Math.hypot(still.x - stopped.x, still.z - stopped.z) < 0.2, 'letting go of the stick stops');
+      // Jump.
+      const leap = await middle('#jumpBtn');
+      await touch('touchStart', [{ x: leap.x, y: leap.y, id: 5 }]);
+      await touch('touchEnd', []);
+      await page.waitForFunction(() => window.ponderosa.status().height > 1.9, null, { timeout: 30000 });
+      check(true, 'the Jump button jumps');
+      // Fly, climb with the arrow, land.
+      await page.locator('#flyBtn').tap();
+      await sleep(400);
+      check((await status()).flying === 1 && await page.locator('#upBtn').isVisible() && await page.locator('#jumpBtn').isHidden(), 'the Fly button takes off and shows the climb arrows');
+      const upBtn = await middle('#upBtn');
+      await touch('touchStart', [{ x: upBtn.x, y: upBtn.y, id: 4 }]);
+      await sleep(2500);
+      await touch('touchEnd', []);
+      const high = await status();
+      check(high.height > 5, `the up arrow climbs (${high.height} m up)`);
+      await page.locator('#flyBtn').tap();
+      await sleep(1500);
+      check((await status()).flying === 0, 'the Fly button lands');
+      await page.locator('#panelBtn').tap();
+      await page.locator('#panelClose').waitFor({ state: 'visible' });
+      check(await page.locator('#senseLess').isHidden(), 'a touch screen is not offered mouse sensitivity');
+      const pb = await page.locator('#panel').boundingBox();
+      check(pb.x >= 0 && pb.y >= 0 && pb.x + pb.width <= view.width && pb.y + pb.height <= view.height, 'the controls panel fits the screen');
+      await page.locator('#panelClose').tap();
+      for (const [w, h] of [[390, 844], [320, 568], [844, 390], [568, 320]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await sleep(400);
+        const boxes = {};
+        for (const sel of ['#stick', '#jumpBtn', '#flyBtn', '#panelBtn']) boxes[sel] = await page.locator(sel).boundingBox();
+        const inside = Object.values(boxes).every((b) => b && b.x >= 0 && b.y >= 0 && b.x + b.width <= w && b.y + b.height <= h);
+        const a = boxes['#stick'], b = boxes['#jumpBtn'];
+        const apart = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+        check(inside && apart, `at ${w}x${h} the controls fit and do not overlap`);
+      }
+      await page.setViewportSize(view);
+      await sleep(400);
+    }
+
+    // Time of day: the keys and the buttons both move the sun, and night lights the lamps.
+    const phoneTap = async (sel) => { if (phone) await page.locator(sel).tap(); else await page.locator(sel).click(); await sleep(300); };
+    await phoneTap('#panelBtn');
+    await page.locator('#timePresets').waitFor({ state: 'visible' });
+    await phoneTap('#timePresets button[data-time="3"]');
+    check(await page.textContent('#clock') === '23:00', `the Night button sets the clock (${await page.textContent('#clock')})`);
+    await page.waitForFunction(() => window.ponderosa.night().level > 0.5, null, { timeout: 30000 });
+    const night = await page.evaluate(() => window.ponderosa.night());
+    check(night.level > 0.5, `night has come (level ${night.level}, ${night.lamps} lamps, ${night.points} lit)`);
+    await phoneTap('#panelClose');
+    const nightShot = await frame('night');
+    check(colours(nightShot) > 30, `the night frame is not flat (${colours(nightShot)} colours)`);
+    await page.waitForFunction(() => /23:00/.test(document.getElementById('status').textContent), null, { timeout: 30000 });
+    check(true, 'the status panel shows the time');
+    if (!phone) {
+      await page.keyboard.press('Digit2');
+      await page.waitForFunction(() => window.ponderosa.night().level < 0.05, null, { timeout: 30000 });
+      check(true, '2 brings noon back and the lamps go out');
+      await page.keyboard.press('BracketRight');
+      await page.keyboard.press('BracketRight');
+      await page.waitForFunction(() => /13:00/.test(document.getElementById('status').textContent), null, { timeout: 30000 });
+      check(true, ']  moves the time on (13:00)');
+      await page.keyboard.press('Digit1');
+      await page.waitForFunction(() => /05:45/.test(document.getElementById('status').textContent), null, { timeout: 30000 });
+      check(true, '1 is dawn (05:45)');
+    } else {
+      await phoneTap('#panelBtn');
+      await phoneTap('#timePresets button[data-time="1"]');
+      await page.waitForFunction(() => window.ponderosa.night().level < 0.05, null, { timeout: 30000 });
+      check(await page.textContent('#clock') === '12:00', 'Noon brings the day back');
+      await phoneTap('#panelClose');
+    }
+
+    // Settings: change them, and they are still changed after a reload.
+    await phoneTap('#panelBtn');
+    const viewBefore = await page.textContent('#viewOut');
+    await phoneTap('#viewMore');
+    const viewAfter = await page.textContent('#viewOut');
+    check(viewBefore !== viewAfter, `the view distance changes (${viewBefore} to ${viewAfter})`);
+    await page.locator('#invert').check();
+    if (!phone) {
+      await phoneTap('#senseMore');
+      check(await page.textContent('#senseOut') === '1.25x', 'look sensitivity steps up');
+    }
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('ponderosa.settings')));
+    check(stored.invert === true && stored.panel === true && stored.view === Number.parseInt(viewAfter), `the settings are kept in the browser: ${JSON.stringify(stored)}`);
+    if (!phone) {
+      // Inverted: dragging down now looks up (the pitch rises), where it looked down before.
+      await page.keyboard.press('Escape');
+      check(await page.locator('#panel').isHidden(), 'Escape closes the panel');
+      const p0 = (await status()).pitch;
+      await page.mouse.move(480, 270);
+      await page.mouse.down();
+      await page.mouse.move(480, 330, { steps: 5 });
+      await page.mouse.up();
+      await sleep(500);
+      const p1 = (await status()).pitch;
+      check(p1 > p0 + 2, `inverted: dragging down looks up (${p0} to ${p1})`);
+      await page.keyboard.press('KeyH');  // leave the panel open: that is kept too
+      check(await page.locator('#panel').isVisible(), 'H opens the panel');
+    }
+    await page.reload({ waitUntil: 'commit', timeout: 60000 });
+    await page.waitForFunction(() => window.ponderosa && window.ponderosa.status().ready === 1, null, { timeout: 240000 });
+    await page.waitForFunction(() => document.getElementById('status').textContent.includes('tiles'), null, { timeout: 60000 });
+    check(await page.locator('#invert').isChecked(), 'after a reload, invert is still on');
+    if (!phone) check(await page.textContent('#senseOut') === '1.25x', 'and so is the sensitivity');
+    check(await page.locator('#panel').isVisible(), 'and the panel is open, as it was left');
+    if (!phone) {
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Tab');
+      check(await page.locator('#status').isHidden(), 'Tab hides the status box');
+      await page.reload({ waitUntil: 'commit', timeout: 60000 });
+      await page.waitForFunction(() => window.ponderosa && window.ponderosa.status().ready === 1, null, { timeout: 240000 });
+      check(await page.locator('#status').isHidden(), 'and it stays hidden after a reload');
+    }
+    await page.evaluate(() => localStorage.clear());
 
     // The status panel shows where the player is.
     await page.waitForFunction(() => /Walking/.test(document.getElementById('status').textContent), null, { timeout: 30000 });

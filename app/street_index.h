@@ -80,6 +80,35 @@ inline std::vector<StreetSpot> streetSpots(const streetkit::Streets& streets) {
     return out;
 }
 
+// A better place to begin than the map's start point, which can be inside a building: the nearest road within `reach`
+// metres, `along` metres further down it, facing down it. Returns false (and changes nothing) when no road is near.
+inline bool startAlongStreet(const streetkit::Streets& streets, double& east, double& north, float& yawDeg, double reach = 80,
+                             double along = 20) {
+    double best = reach, px = 0, py = 0, ux = 0, uy = 0;
+    bool found = false;
+    for (const streetkit::StreetRoad& r : streets.roads) {
+        for (size_t i = 0; i + 3 < r.en.size(); i += 2) {
+            const double ax = r.en[i], ay = r.en[i + 1], dx = r.en[i + 2] - ax, dy = r.en[i + 3] - ay, len2 = dx * dx + dy * dy;
+            if (len2 <= 0) continue;
+            const double t = std::clamp(((east - ax) * dx + (north - ay) * dy) / len2, 0.0, 1.0);
+            const double d = std::hypot(east - (ax + dx * t), north - (ay + dy * t));
+            if (d >= best) continue;
+            best = d;
+            found = true;
+            px = ax + dx * t;
+            py = ay + dy * t;
+            const double len = std::sqrt(len2);
+            ux = dx / len;
+            uy = dy / len;
+        }
+    }
+    if (!found) return false;
+    east = px + ux * along;
+    north = py + uy * along;
+    yawDeg = static_cast<float>(std::atan2(ux, uy) * 180.0 / 3.14159265358979323846);
+    return true;
+}
+
 // The streets matching what was typed, at most `most`: every word typed must be part of the name, ignoring case. Names
 // starting with the first word come first, then the rest, each in name order. An empty query matches nothing.
 inline std::vector<size_t> matchStreets(const std::vector<StreetSpot>& spots, const std::string& query, size_t most) {
