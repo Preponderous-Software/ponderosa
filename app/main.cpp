@@ -349,12 +349,19 @@ int main(int argc, char** argv) {
         const float before = flying ? flySpeed : walkSpeed;
         if (flying) flySpeed = ponderosa::stepSpeed(flySpeed, notches, ponderosa::kMinFlySpeed, ponderosa::kMaxFlySpeed);
         else walkSpeed = ponderosa::stepSpeed(walkSpeed, notches, ponderosa::kMinWalkSpeed, ponderosa::kMaxWalkSpeed);
-        if ((flying ? flySpeed : walkSpeed) == before) say(notches > 0 ? "That is the top speed" : "That is the lowest speed");
+        const float now = flying ? flySpeed : walkSpeed;
+        if (now == before) say(notches > 0 ? "That is the top speed" : "That is the lowest speed");
+        else {
+            char text[40];
+            std::snprintf(text, sizeof text, "%s %.*f m/s", flying ? "Flying speed" : "Walking speed", now < 10 ? 1 : 0, static_cast<double>(now));
+            say(text);
+        }
     };
     auto changeView = [&](int steps) {
         const float before = stream.viewRadius(), radius = ponderosa::stepViewRadius(before, steps);
         stream.setLoadRadius(radius);
         if (radius == before) say(steps > 0 ? "That is the longest view" : "That is the shortest view");
+        else say("View " + std::to_string(static_cast<int>(radius)) + " m");
     };
     auto holdMouse = [&](bool hold) { mouseHeld = check(strata_set_relative_mouse_mode(engine, hold ? 1 : 0), "mouse look") && hold; };
     holdMouse(true);
