@@ -26,7 +26,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 double ms(Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); }
 
-constexpr int kA = 4, kD = 7, kE = 8, kF = 9, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kMinus = 45, kEquals = 46, k9 = 38, k0 = 39, kComma = 54, kPeriod = 55, kTab = 43, kPageUp = 75, kPageDown = 78, kH = 11, kI = 12, kR = 21, kZ = 29, kBackspace = 42, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48,
+constexpr int kA = 4, kD = 7, kE = 8, kF = 9, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kRightCtrl = 228, kMinus = 45, kEquals = 46, k9 = 38, k0 = 39, kComma = 54, kPeriod = 55, kTab = 43, kPageUp = 75, kPageDown = 78, kH = 11, kI = 12, kR = 21, kZ = 29, kBackspace = 42, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48,
               kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
 constexpr float kGlyph = 16, kLineGap = 22;  // HUD text, in pixels
@@ -236,8 +236,9 @@ int main(int argc, char** argv) {
         if (noteLeft > 0 && !writeLines((static_cast<float>(w) - static_cast<float>(note.size()) * kGlyph) / 2, static_cast<float>(h) - 48, note, yellow))
             return false;
         if (!a.headless && !mouseHeld) {
-            const std::string freed = "Click to look around. Esc again quits.";
-            if (!writeLines((static_cast<float>(w) - static_cast<float>(freed.size()) * kGlyph) / 2, 7 * kLineGap + 34, freed, yellow)) return false;
+            const std::string freed = helpOpen ? "Click to look around. Esc closes the help." : "Click to look around. Esc again quits.";
+            const float room = helpOpen ? static_cast<float>(w) - 33 * kGlyph - 24 : static_cast<float>(w);  // clear of the help panel
+            if (!writeLines(std::max(8.0f, (room - static_cast<float>(freed.size()) * kGlyph) / 2), 7 * kLineGap + 34, freed, yellow)) return false;
         }
         if (helpOpen) {
             const float white[4] = {1, 1, 1, 1};
@@ -251,7 +252,7 @@ int main(int argc, char** argv) {
                                         walker.eyeY + walker.hop - stream.groundAt(walker.x, walker.z), walker.yawDeg, fps, stream.tileCount(), stream.waiting(), light.time_of_day};
         const std::string text = ponderosa::hudText(state);
         const float white[4] = {1, 1, 1, 1};
-        const StrataRect panel{8, 8, 20 * kGlyph + 16, 7 * kLineGap + 10, {0, 0, 0, 0.5f}};
+        const StrataRect panel{8, 8, 24 * kGlyph + 16, 7 * kLineGap + 10, {0, 0, 0, 0.5f}};  // "tiles   123 +45 loading" fits
         return check(strata_submit_rects(engine, &panel, 1), "status panel") && writeLines(16, 14, text, white);
     };
     auto draw = [&]() -> bool {
@@ -280,13 +281,15 @@ int main(int argc, char** argv) {
     if (flying) walker.eyeY = stream.groundAt(walker.x, walker.z) + a.altitude;
     auto toggleFlight = [&] {
         if (flying && !stream.walkable(walker.x, walker.z)) {
-            say("No streets here to land on");  // past the city limits, or tiles still loading
+            // Over a tile that has not loaded yet, there may well be streets in a moment.
+            say(stream.overTile(walker.x, walker.z) ? "The streets here are still loading. Try F again in a moment" : "No streets here to land on");
             return;
         }
         flying = !flying;
         walker.hop = walker.hopSpeed = 0;
         if (flying) walker.eyeY += ponderosa::kFlyClearance;  // lift off at once
         else walker.clearOfBuildings(stream.solids(), walkableHere);
+        say(flying ? "Flying: E climbs, Q descends, F lands" : "Landed");
     };
     auto stepWalker = [&](float ahead, float right, bool run, float dt, float up = 0) {
         if (flying) {
@@ -349,15 +352,26 @@ int main(int argc, char** argv) {
         const float before = flying ? flySpeed : walkSpeed;
         if (flying) flySpeed = ponderosa::stepSpeed(flySpeed, notches, ponderosa::kMinFlySpeed, ponderosa::kMaxFlySpeed);
         else walkSpeed = ponderosa::stepSpeed(walkSpeed, notches, ponderosa::kMinWalkSpeed, ponderosa::kMaxWalkSpeed);
-        if ((flying ? flySpeed : walkSpeed) == before) say(notches > 0 ? "That is the top speed" : "That is the lowest speed");
+        const float now = flying ? flySpeed : walkSpeed;
+        if (now == before) say(notches > 0 ? "That is the top speed" : "That is the lowest speed");
+        else {
+            char text[40];
+            std::snprintf(text, sizeof text, "%s %.*f m/s", flying ? "Flying speed" : "Walking speed", now < 10 ? 1 : 0, static_cast<double>(now));
+            say(text);
+        }
     };
     auto changeView = [&](int steps) {
         const float before = stream.viewRadius(), radius = ponderosa::stepViewRadius(before, steps);
         stream.setLoadRadius(radius);
         if (radius == before) say(steps > 0 ? "That is the longest view" : "That is the shortest view");
+        else say("View " + std::to_string(static_cast<int>(radius)) + " m");
     };
     auto holdMouse = [&](bool hold) { mouseHeld = check(strata_set_relative_mouse_mode(engine, hold ? 1 : 0), "mouse look") && hold; };
     holdMouse(true);
+    ponderosa::Settings beforeReset;
+    float undoLeft = 0;  // seconds a second Backspace still undoes the first
+    struct Spot { float x, z, yaw, pitch, eyeY; bool flying; } beforeStart{};
+    float startUndoLeft = 0;  // and a second R the first
     bool held[256] = {};
     int shots = 0;
     auto last = Clock::now();
@@ -387,13 +401,17 @@ int main(int argc, char** argv) {
                     helpOpen = helpAtStart = false;  // it has done its job, and H brings it back
                 }
                 if (e.scancode == kEscape) {
-                    if (mouseHeld) holdMouse(false);
+                    if (helpOpen) helpOpen = helpAtStart = false;  // close what is on top first
+                    else if (mouseHeld) holdMouse(false);
                     else running = false;
                 } else if (e.scancode == kI) {
                     invertLook = !invertLook;
                     say(invertLook ? "Mouse look inverted" : "Mouse look normal");
                 } else if (e.scancode == kBackspace) {
-                    const ponderosa::Settings d;
+                    const bool undoing = undoLeft > 0;
+                    if (!undoing) beforeReset = {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook};
+                    const ponderosa::Settings d = undoing ? beforeReset : ponderosa::Settings{};
+                    undoLeft = undoing ? 0 : 3;
                     flySpeed = d.flySpeed;
                     walkSpeed = d.walkSpeed;
                     sensitivity = d.sensitivity;
@@ -401,8 +419,20 @@ int main(int argc, char** argv) {
                     invertLook = d.invertLook;
                     hud = d.panel;
                     stream.setLoadRadius(d.viewRadius);
-                    say("Settings back to the defaults");
+                    say(undoing ? "Your settings are back" : "Settings back to the defaults: Backspace again to undo");
+                } else if (e.scancode == kR && startUndoLeft > 0) {
+                    startUndoLeft = 0;
+                    walker.x = beforeStart.x;
+                    walker.z = beforeStart.z;
+                    walker.yawDeg = beforeStart.yaw;
+                    walker.pitchDeg = beforeStart.pitch;
+                    walker.eyeY = beforeStart.eyeY;
+                    walker.hop = walker.hopSpeed = 0;
+                    flying = beforeStart.flying;
+                    say("Back where you were");
                 } else if (e.scancode == kR) {
+                    beforeStart = {walker.x, walker.z, walker.yawDeg, walker.pitchDeg, walker.eyeY, flying};
+                    startUndoLeft = 3;
                     walker.x = startX;
                     walker.z = startZ;
                     walker.yawDeg = a.yaw;
@@ -410,12 +440,13 @@ int main(int argc, char** argv) {
                     flying = false;
                     walker.hop = walker.hopSpeed = 0;
                     walker.eyeY = stream.groundAt(startX, startZ) + ponderosa::kEyeHeight;
-                    say("Back at the start");
+                    say("Back at the start: R again to go back");
                 } else if (e.scancode == kH) {
                     helpOpen = !helpOpen;
                     helpAtStart = false;
                 } else if (e.scancode == kTab) {
                     hud = !hud;
+                    if (!hud) say("Panel hidden: Tab brings it back");
                 } else if (e.scancode == kF) {
                     toggleFlight();
                 } else if (e.scancode == kP) {
@@ -423,6 +454,10 @@ int main(int argc, char** argv) {
                     do std::snprintf(name, sizeof name, "ponderosa-%03d.png", shots++);  // never over an earlier run's
                     while (std::filesystem::exists(name));
                     if (check(strata_save_screenshot_png(engine, name), "screenshot")) say(std::string("Saved ") + name);
+                    else {
+                        std::error_code ignored;
+                        say(std::string("Could not save ") + name + " in " + std::filesystem::current_path(ignored).string());
+                    }
                 }
                 break;
             case STRATA_EVENT_KEY_UP:
@@ -445,12 +480,14 @@ int main(int argc, char** argv) {
         last = now;
         if (elapsed > 0) fps += (1.0f / elapsed - fps) * std::min(1.0f, elapsed * 2);  // about half a second of smoothing
         noteLeft -= dt;
+        undoLeft -= dt;
+        startUndoLeft -= dt;
         zoom += ((held[kZ] ? 0.3f : 1.0f) - zoom) * std::min(1.0f, dt * 12);
         walker.look(((held[kRight] ? 1.0f : 0.0f) - (held[kLeft] ? 1.0f : 0.0f)) * 90.0f * dt,
                     ((held[kUp] ? 1.0f : 0.0f) - (held[kDown] ? 1.0f : 0.0f)) * 60.0f * dt);
         if (!flying && held[kSpace]) walker.jump();
         const float ahead = (held[kW] ? 1.0f : 0.0f) - (held[kS] ? 1.0f : 0.0f), right = (held[kD] ? 1.0f : 0.0f) - (held[kA] ? 1.0f : 0.0f);
-        const float rise = (held[kE] || held[kSpace] ? 1.0f : 0.0f) - (held[kQ] || held[kLeftCtrl] ? 1.0f : 0.0f);
+        const float rise = (held[kE] || held[kSpace] ? 1.0f : 0.0f) - (held[kQ] || held[kLeftCtrl] || held[kRightCtrl] ? 1.0f : 0.0f);
         stepWalker(ahead, right, held[225] || held[229], dt, rise);
         if (noteLeft <= 0 && flying && rise > 0 && walker.eyeY - stream.groundAt(walker.x, walker.z) >= ponderosa::kFlyCeiling - 0.5f) {
             say("Highest you can fly: " + std::to_string(static_cast<int>(ponderosa::kFlyCeiling)) + " m above the ground");
