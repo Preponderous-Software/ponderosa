@@ -188,12 +188,14 @@ struct HudState {
     float speed, viewRadius, height, yawDeg, fps;
     int tiles, loading;
     float dayFraction;  // 0 midnight, 0.5 noon
+    int unreadable = 0;  // tiles that could not be read: they are not coming, so they are not "loading"
 };
 
 // The status panel: what mode you are in and what your settings are, one line each.
 inline std::string hudText(const HudState& s) {
     char more[24] = "";
     if (s.loading > 0) std::snprintf(more, sizeof more, " +%d loading", s.loading);
+    else if (s.unreadable > 0) std::snprintf(more, sizeof more, " %d unreadable", s.unreadable);
     const int minutes = static_cast<int>(s.dayFraction * 1440.0f) % 1440;
     char text[220];
     std::snprintf(text, sizeof text, "%s  %.*f m/s\nheight  %.0f m\nview    %.0f m\nfacing  %s\nclock   %02d:%02d\ntiles   %d%s\n%.0f fps  H help",
