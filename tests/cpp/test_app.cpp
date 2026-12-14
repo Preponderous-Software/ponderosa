@@ -55,6 +55,7 @@ static void testStreetSearch() {
     CHECK(spots.size() == 3 && spots[0].name == "Mountain Ave" && spots[1].name == "Mulberry St" && spots[2].name == "Old Mountain Rd");
     CHECK(std::fabs(spots[0].east - 0) < 1e-9 && std::fabs(spots[0].north - 650) < 1e-9);  // the longer piece, halfway along
     CHECK(std::fabs(spots[1].east - 1000) < 1e-9 && std::fabs(spots[1].north - 1050) < 1e-9);
+    CHECK(std::fabs(spots[0].yawDeg) < 1e-4 && std::fabs(spots[2].yawDeg - 45) < 1e-4);  // facing along the street: north, north-east
     CHECK(ponderosa::streetSpots(streetkit::Streets{}).empty());
     // Matching: case does not matter, every word must be in the name, and names that start with it come first.
     CHECK(ponderosa::matchStreets(spots, "", 10).empty() && ponderosa::matchStreets(spots, "   ", 10).empty());

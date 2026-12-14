@@ -300,7 +300,7 @@ int main(int argc, char** argv) {
         int number;  // the key that picks it, or 0
         bool here;   // Continue: the player is already standing there
         int bookmark = 0;  // the number of a bookmark row, or 0
-        float yaw = 0;     // the way a bookmark faces
+        float yaw = 0;     // the way a bookmark faces, or the way a street runs
         bool none = false; // a note in the street search where a street would be: it goes nowhere
         bool inert() const { return here || none; }
     };
@@ -324,7 +324,13 @@ int main(int argc, char** argv) {
     // The bookmarks come after the landmarks, and are cut again whenever one is saved or deleted.
     auto bookmarkRows = [&]() {
         rows.resize(landmarkEnd);
-        for (const auto& b : bookmarks) rows.push_back({"Bookmark " + std::to_string(b.number), manifest.startEast + static_cast<double>(b.east), manifest.startNorth + static_cast<double>(b.north), 0, false, b.number, b.yaw});
+        for (const auto& b : bookmarks) {
+            const double east = manifest.startEast + static_cast<double>(b.east), north = manifest.startNorth + static_cast<double>(b.north);
+            // Named for the street it is on, when the tiles carry names, so the list says where each one is.
+            const int street = manifest.streets.streetAt(east, north, 60);
+            const std::string onStreet = street >= 0 ? " near " + manifest.streets.names[static_cast<size_t>(street)] : "";
+            rows.push_back({"Bookmark " + std::to_string(b.number) + onStreet, east, north, 0, false, b.number, b.yaw});
+        }
     };
     bookmarkRows();
     bool startScreen = (a.headless ? a.startScreen : !a.startGiven) && !overview.empty() && ok;
@@ -339,7 +345,7 @@ int main(int argc, char** argv) {
     auto searchRows = [&]() {
         rows.clear();
         for (size_t i : ponderosa::matchStreets(streetSpots, query, 400)) {
-            if (rows.size() < 60 && hasTileAt(streetSpots[i].east, streetSpots[i].north)) rows.push_back({streetSpots[i].name, streetSpots[i].east, streetSpots[i].north, 0, false});
+            if (rows.size() < 60 && hasTileAt(streetSpots[i].east, streetSpots[i].north)) rows.push_back({streetSpots[i].name, streetSpots[i].east, streetSpots[i].north, 0, false, 0, streetSpots[i].yawDeg});
         }
         if (rows.empty()) {
             StartRow note{query.empty() ? "Type part of a street name" : "No street matches", 0, 0, 0, false};
@@ -393,7 +399,7 @@ int main(int argc, char** argv) {
             startScreen = false;
             say("Continuing where you left off");
         } else {
-            startAt(r.east, r.north, "Starting at " + r.label, r.bookmark ? r.yaw : startYaw);
+            startAt(r.east, r.north, "Starting at " + r.label, r.bookmark || searching ? r.yaw : startYaw);  // a street: facing along it
         }
     };
     auto fitText = [&](const std::string& text, int chars) {
@@ -458,12 +464,12 @@ int main(int argc, char** argv) {
         if (hereKnown) labels.push_back({map.toX(hereEast) + 16, map.toY(hereNorth) - 10, 8, STRATA_TEXT_SHADOW, {1, 0.6f, 0.6f, 1}, keep.back().c_str()});
         // The longest hint that fits at the smallest text size.
         const char* more = streetSpots.empty() ? "" : "/ streets   ";
-        std::string hint = overMap ? "Click to start here"
+        std::string hint = overMap ? (searching ? "Click to start here   Esc back" : std::string("Click to start here   Enter go   ") + more + "Esc quit")
             : searching ? "Type a street name   Enter go   Up/Down choose   Esc back"
             : rows[static_cast<size_t>(picked)].bookmark ? "Enter go   Up/Down choose   Delete removes this bookmark   Esc quit"
             : std::string("Enter go   Up/Down choose   S Old Town   1-9 pick   ") + more + "click the map   Esc quit";
-        if (!overMap && static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = "Enter go   S Old Town   click the map   Esc quit";
-        if (!overMap && static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = "Enter go   click map   Esc quit";
+        if (static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = overMap ? (searching ? "Click to start here" : "Click to start here   Esc quit") : "Enter go   S Old Town   click the map   Esc quit";
+        if (static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = overMap ? "Click to start here" : "Enter go   click map   Esc quit";
         const float fg = std::min(L.footerGlyph, std::max(8.0f, std::floor((static_cast<float>(w) - 20) / static_cast<float>(hint.size()) / 4) * 4));
         keep.push_back(hint);
         labels.push_back({10, L.footerY, fg, STRATA_TEXT_SHADOW, {yellow[0], yellow[1], yellow[2], 1}, keep.back().c_str()});

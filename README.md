@@ -34,12 +34,12 @@ the download carries as `tiles/start-landmarks.csv`; start options such as `--ea
 last run ended and `--start-pick N` for the chosen row.
 
 Street search: when the tiles carry street names, **/** opens a search on the start screen. Type part of a name, **Up**
-and **Down** choose among the matches (pinned on the map), **Enter** starts at the middle of that street, **Esc** goes back.
+and **Down** choose among the matches (pinned on the map), **Enter** starts at the middle of that street, facing along it, **Esc** goes back.
 Names are street names only, kept apart from the rest of the map data, which is stripped of names. The Fort Collins
 download carries them; the Old Town sample built in CI does not, so the search is offered only where the tiles have them
 (see `docs/RELEASING.md` for how the city gets them).
 
-Bookmarks (**B** while walking) are listed under the landmarks, in blue on the map. Choose one and press **Enter** to go there
+Bookmarks (**B** while walking) are listed under the landmarks, named for the street they are on, in blue on the map. Choose one and press **Enter** to go there
 facing the way it was saved, or **Delete** to remove it. They live in the settings file as `markN_east`, `markN_north` and
 `markN_yaw` (metres from the map's start point, and the heading); a file without them reads as before.
 
