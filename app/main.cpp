@@ -709,6 +709,10 @@ int main(int argc, char** argv) {
                 } else if (e.scancode == kH) {
                     helpOpen = !helpOpen;
                     helpAtStart = false;
+                } else if (e.scancode >= k1 && e.scancode <= k1 + 3) {
+                    const ponderosa::TimePreset preset = ponderosa::timePreset(e.scancode - k1 + 1);
+                    light.time_of_day = preset.fraction;
+                    say(std::string(preset.name) + ": [ ] change the time");
                 } else if (e.scancode == kM) {
                     minimap = !minimap;
                     say(minimap ? "Minimap on: M hides it" : "Minimap hidden: M brings it back");

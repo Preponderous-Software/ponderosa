@@ -39,7 +39,7 @@ constexpr const char* kHelpText =
     "Space      jump (flying: up)\n"
     "F          fly / land\n"
     "E Q Ctrl   fly up / down\n"
-    "[ ]        time of day\n"
+    "1-4 [ ]    time of day\n"
     "R          to start (again: undo)\n"
     "P M        screenshot / minimap\n"
     "Tab        status panel on / off\n"
@@ -111,6 +111,16 @@ inline float frameStep(float elapsed) { return std::min(elapsed, 0.25f); }
 
 inline float stepFov(float fov, int steps) {
     return std::clamp(fov + static_cast<float>(steps) * kFovStep, kMinFov, kMaxFov);
+}
+
+// Keys 1 to 4 jump to a time of day. Fractions of the day: 0 is midnight and 0.5 noon.
+struct TimePreset {
+    const char* name;
+    float fraction;
+};
+inline TimePreset timePreset(int key) {
+    static const TimePreset presets[] = {{"Dawn", 0.27f}, {"Noon", 0.5f}, {"Dusk", 0.73f}, {"Night", 0.0f}};
+    return presets[std::clamp(key, 1, 4) - 1];
 }
 
 // Yaw 0 faces north, 90 east.
