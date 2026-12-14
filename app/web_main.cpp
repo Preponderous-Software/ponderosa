@@ -1,0 +1,243 @@
+// Ponderosa in a browser: the same tiles, walker and stream as the desktop viewer, on Strata's web kit.
+// The page (web/page.js) owns the input and the downloads and calls in here once a frame. Tiles are
+// asked for one at a time (Module.onTileWanted) and handed back by pon_tile, so a city is fetched on demand.
+#define STRATA_KIT_MAIN
+#include "ponderosa.h"
+#include "strata_kit.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+
+#include "sign_view.h"
+#include "tile.h"
+#include "tile_stream.h"
+#include "walker.h"
+
+namespace {
+
+// Tiles load at most this often once the player is on the map, so one upload at a time shows as a small hitch.
+constexpr double kLoadGapSeconds = 0.12;
+// Metres around the start that must be on the GPU before the page shows the map.
+constexpr float kReadyRadius = 150.0f;
+
+struct Game {
+    ponderosa::Manifest manifest;
+    ponderosa::TileKey origin;
+    std::unique_ptr<ponderosa::Stream> stream;
+    ponderosa::Walker walker;
+    std::map<ponderosa::TileKey, ponderosa::Tile> arrived;  // downloaded, not uploaded yet
+    std::set<ponderosa::TileKey> asked;
+    bool placed = false, flying = false, ready = false;
+    double sinceLoad = 1;
+    float startX = 0, startZ = 0;
+    float camera[6] = {};
+    std::string status;
+    ponderosa::SignView signs;
+    int signFrames = 0;
+};
+
+Game* game = nullptr;
+
+EM_JS(void, pon_request_tile, (int ix, int iy), { if (Module.onTileWanted) Module.onTileWanted(ix, iy); });
+
+ponderosa::TileFetch fetchTile(ponderosa::TileKey k, ponderosa::Tile& out, std::string*) {
+    auto got = game->arrived.find(k);
+    if (got != game->arrived.end()) {
+        out = std::move(got->second);
+        game->arrived.erase(got);
+        game->asked.erase(k);
+        return ponderosa::TileFetch::Ready;
+    }
+    if (game->asked.insert(k).second) pon_request_tile(k.ix, k.iy);
+    return ponderosa::TileFetch::Pending;
+}
+
+void makeStream(StrataEngine* engine, float radius) {
+    ponderosa::StreamConfig config;
+    config.loadRadius = radius;
+    config.unloadRadius = radius + 200;
+    game->stream = std::make_unique<ponderosa::Stream>(engine, game->manifest, game->origin, config, fetchTile);
+}
+
+// The kit's camera orbits a target; one metre out, looking back through the target, it is an eye.
+void aimCamera() {
+    const ponderosa::Walker& w = game->walker;
+    float ahead[3];
+    w.forward(ahead);
+    game->camera[0] = std::atan2(-ahead[2], -ahead[0]);
+    game->camera[1] = std::asin(std::clamp(-ahead[1], -1.0f, 1.0f));
+    game->camera[2] = 1.0f;
+    game->camera[3] = w.x + ahead[0];
+    game->camera[4] = w.eyeY + w.hop + ahead[1];
+    game->camera[5] = w.z + ahead[2];
+}
+
+bool startLoaded() {
+    const ponderosa::Stream& s = *game->stream;
+    const double east = s.east(game->startX), north = s.north(game->startZ);
+    for (const ponderosa::TileKey& k : game->manifest.tiles) {
+        if (ponderosa::tileDistance(k, east, north, game->manifest.tileSize) > kReadyRadius) continue;
+        const float cx = s.offsetX(k) + game->manifest.tileSize * 0.5f, cz = s.offsetZ(k) + game->manifest.tileSize * 0.5f;
+        if (!s.walkable(cx, cz)) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+void strata_kit_configure(strata_kit::Options& o) {
+    o.name = "ponderosa";
+    o.fovDegrees = 70.0f;
+    o.nearPlane = 0.1f;
+    o.farPlane = 1600.0f;
+    o.shadowDistanceMin = 220.0f;
+    o.shadowDistancePerDist = 0.0f;
+    o.tiers[0] = {0, 1024, 3, false};
+    o.tiers[1] = {1, 1024, 4, false};
+    o.tiers[2] = {3, 2048, 8, false};
+}
+
+// Runs at the start and again after a lost context: nothing survives on the new one, so tiles load again.
+void strata_kit_engine_ready(strata_kit::Host& h) {
+    if (game && game->stream) game->stream->restart(h.engine);
+}
+
+void strata_kit_build(strata_kit::Host& h, double) {
+    if (!game || !game->stream) return;
+    const ponderosa::Walker& viewer = game->walker;
+    const float above = viewer.eyeY - game->stream->groundAt(viewer.x, viewer.z);
+    // A low quality tier is a weak GPU or a slow device: trees cost the most there, so fewer of them are drawn.
+    const float share = h.quality == 0 ? 0.4f : h.quality == 1 ? 0.7f : 1.0f;
+    const auto& trees = game->stream->treesNear(viewer.x, viewer.z, ponderosa::treeReach(above) * share);
+    h.items.insert(h.items.end(), trees.begin(), trees.end());
+    const auto& signs = game->signs.items();
+    h.items.insert(h.items.end(), signs.begin(), signs.end());
+    for (const ponderosa::SignView::Label& l : game->signs.labels()) h.label(l.at[0], l.at[1], l.at[2], l.text.c_str(), ponderosa::kSignPixels);
+    h.meshes = game->stream->meshes();
+}
+
+extern "C" {
+
+// The manifest's text, once the engine exists. Returns 0 when it cannot be read.
+EMSCRIPTEN_KEEPALIVE int pon_start(const char* manifestText, float radius) {
+    game = new Game;
+    if (!ponderosa::parseManifest(manifestText, "tiles", game->manifest)) return 0;
+    const ponderosa::Manifest& m = game->manifest;
+    const double east = m.startEast, north = m.startNorth;
+    game->origin = {static_cast<int>(std::floor(east / m.tileSize)), static_cast<int>(std::floor(north / m.tileSize))};
+    game->startX = static_cast<float>(east - game->origin.ix * static_cast<double>(m.tileSize));
+    game->startZ = static_cast<float>((game->origin.iy + 1) * static_cast<double>(m.tileSize) - north);
+    game->walker.x = game->startX;
+    game->walker.z = game->startZ;
+    game->walker.yawDeg = 90;
+    makeStream(strata_kit::host().engine, radius);
+    return 1;
+}
+
+// A tile's bytes, downloaded and unpacked by the page. Returns 0 when they are not a tile.
+EMSCRIPTEN_KEEPALIVE int pon_tile(int ix, int iy, const uint8_t* bytes, int size) {
+    if (!game) return 0;
+    ponderosa::Tile tile;
+    std::string why;
+    if (!ponderosa::parseTile(bytes, static_cast<size_t>(size), tile, &why)) {
+        std::fprintf(stderr, "ponderosa: tile %d %d: %s\n", ix, iy, why.c_str());
+        return 0;
+    }
+    game->arrived[{ix, iy}] = std::move(tile);
+    return 1;
+}
+
+// One frame of play. Returns the six floats the kit's camera takes.
+EMSCRIPTEN_KEEPALIVE const float* pon_step(float dt, float ahead, float right, float up, int run, float dyaw, float dpitch) {
+    if (!game || !game->stream) return nullptr;
+    ponderosa::Stream& s = *game->stream;
+    ponderosa::Walker& w = game->walker;
+    game->sinceLoad += dt;
+    if (!game->ready || game->sinceLoad >= kLoadGapSeconds) {
+        const int before = s.loads();
+        if (!s.update(w.x, w.z, 1)) return nullptr;
+        if (s.loads() != before) game->sinceLoad = 0;
+    }
+    if (!game->placed && s.walkable(w.x, w.z) && startLoaded()) {
+        // Only once everything nearby has loaded: a building in a tile still on its way cannot be stepped out of.
+        w.clearOfBuildings(s.solids(), [&](float x, float z) { return s.walkable(x, z); });
+        w.eyeY = s.groundAt(w.x, w.z) + ponderosa::kEyeHeight;
+        game->startX = w.x;  // R comes back here
+        game->startZ = w.z;
+        game->placed = true;
+    }
+    if (!game->ready && game->placed && startLoaded()) game->ready = true;
+    w.look(dyaw, dpitch);
+    if (s.walkable(w.x, w.z)) {  // false for a moment after a lost context, while tiles come back
+        auto walkable = [&](float x, float z) { return s.walkable(x, z); };
+        if (game->flying) {
+            w.fly(walkable, [&](float x, float z) { return s.groundAt(x, z); }, ahead, right, up, run != 0, dt, ponderosa::kFlySpeed);
+        } else {
+            w.step(s.solids(), walkable, ahead, right, run != 0, dt, ponderosa::kWalkSpeed);
+            const float target = s.groundAt(w.x, w.z) + ponderosa::kEyeHeight;
+            w.eyeY += (target - w.eyeY) * std::min(1.0f, dt * 10.0f);
+            w.stepHop(dt);
+        }
+    }
+    if (game->placed && game->signFrames++ % 15 == 0) game->signs.update(game->manifest.streets, s, w, game->flying);
+    aimCamera();
+    return game->camera;
+}
+
+EMSCRIPTEN_KEEPALIVE void pon_jump() {
+    if (game && !game->flying) game->walker.jump();
+}
+
+EMSCRIPTEN_KEEPALIVE void pon_go_to_start() {
+    if (!game || !game->stream) return;
+    ponderosa::Walker& w = game->walker;
+    w.x = game->startX;
+    w.z = game->startZ;
+    w.yawDeg = 90;
+    w.pitchDeg = 0;
+    w.hop = w.hopSpeed = 0;
+    game->flying = false;
+    w.eyeY = game->stream->groundAt(w.x, w.z) + ponderosa::kEyeHeight;
+}
+
+EMSCRIPTEN_KEEPALIVE int pon_toggle_fly() {
+    if (!game || !game->stream) return 0;
+    ponderosa::Stream& s = *game->stream;
+    game->flying = !game->flying;
+    if (game->flying) {
+        game->walker.hop = game->walker.hopSpeed = 0;
+        game->walker.eyeY += ponderosa::kFlyClearance;  // lift off at once
+    } else {
+        game->walker.clearOfBuildings(s.solids(), [&](float x, float z) { return s.walkable(x, z); });
+    }
+    return game->flying ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE void pon_set_radius(float radius) {
+    if (game && game->stream) game->stream->setLoadRadius(radius);
+}
+
+// For the page and its tests: where the player is and what is loaded.
+EMSCRIPTEN_KEEPALIVE const char* pon_status() {
+    if (!game || !game->stream) return "{}";
+    const ponderosa::Stream& s = *game->stream;
+    const ponderosa::Walker& w = game->walker;
+    char text[640];
+    std::snprintf(text, sizeof text,
+                  "{\"ready\":%d,\"x\":%.2f,\"y\":%.2f,\"z\":%.2f,\"yaw\":%.1f,\"pitch\":%.1f,\"flying\":%d,\"tiles\":%d,"
+                  "\"meshes\":%d,\"loads\":%d,\"unloads\":%d,\"waiting\":%d,\"height\":%.1f,\"signs\":%d,\"east\":%.2f,\"north\":%.2f,\"street\":\"",
+                  game->ready ? 1 : 0, static_cast<double>(w.x), static_cast<double>(w.eyeY), static_cast<double>(w.z),
+                  static_cast<double>(w.yawDeg), static_cast<double>(w.pitchDeg), game->flying ? 1 : 0, s.tileCount(), s.meshes(),
+                  s.loads(), s.unloads(), s.waiting(), static_cast<double>(w.eyeY + w.hop - s.groundAt(w.x, w.z)),
+                  static_cast<int>(game->signs.labels().size()), s.east(w.x), s.north(w.z));
+    game->status = text;
+    game->status += game->signs.street() + "\"}";
+    return game->status.c_str();
+}
+
+}  // extern "C"

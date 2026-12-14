@@ -5,3 +5,7 @@ __pycache__/
 Testing/
 *.png
 !docs/images/*.png
+web/smoke/node_modules
+web-site/
+build-web/
+build-native/
