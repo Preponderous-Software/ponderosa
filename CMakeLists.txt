@@ -76,7 +76,8 @@ if(EMSCRIPTEN)
 endif()
 
 add_executable(ponderosa app/main.cpp)
-target_link_libraries(ponderosa PRIVATE ponderosa_tiles strata::static)
+find_package(Threads REQUIRED)  # the tile reader
+target_link_libraries(ponderosa PRIVATE ponderosa_tiles strata::static Threads::Threads)
 if(WIN32)
   target_link_libraries(ponderosa PRIVATE user32)  # the message box that says why the viewer stopped
 endif()
@@ -86,7 +87,7 @@ endif()
 
 enable_testing()
 add_executable(test_app tests/cpp/test_app.cpp)
-target_link_libraries(test_app PRIVATE ponderosa_tiles)
+target_link_libraries(test_app PRIVATE ponderosa_tiles strata::static Threads::Threads)  # strata for the header the reader shares with the stream
 target_compile_definitions(test_app PRIVATE PONDEROSA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME app_units COMMAND test_app)
 # Headless render (needs build/tiles from `uv run ponderosa build`), passing through enough tiles to unload some.
