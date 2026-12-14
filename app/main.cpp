@@ -287,6 +287,7 @@ int main(int argc, char** argv) {
         walker.hop = walker.hopSpeed = 0;
         if (flying) walker.eyeY += ponderosa::kFlyClearance;  // lift off at once
         else walker.clearOfBuildings(stream.solids(), walkableHere);
+        say(flying ? "Flying: E climbs, Q descends, F lands" : "Landed");
     };
     auto stepWalker = [&](float ahead, float right, bool run, float dt, float up = 0) {
         if (flying) {
@@ -423,6 +424,7 @@ int main(int argc, char** argv) {
                     helpAtStart = false;
                 } else if (e.scancode == kTab) {
                     hud = !hud;
+                    if (!hud) say("Panel hidden: Tab brings it back");
                 } else if (e.scancode == kF) {
                     toggleFlight();
                 } else if (e.scancode == kP) {
