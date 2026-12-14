@@ -1,0 +1,9 @@
+# Going to the walk's next stop moves the walk on, and says so.
+# tiles: named
+# args: --east 0 --north 0
+0 key t
+0 expect walk_stop 0
+10 key g
+20 key 2
+21 expect walk_stop 1
+21 expect status ~ Arrived: Museum of Contemporary Art

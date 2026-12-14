@@ -1,0 +1,35 @@
+# The guided walk: T starts it and skips to the next stop, Shift+T stops it.
+# tiles: named
+# args: --east 0 --north 0
+0 expect walk_active false
+0 key shift+t
+0 expect status ~ No guided walk
+10 key t
+10 expect walk_active true
+10 expect walk_stop 0
+10 expect walk_count 5
+10 expect status ~ Guided walk: 5 landmarks
+20 key t
+20 expect walk_stop 1
+20 expect status ~ Skipped to
+30 key t
+30 expect walk_stop 2
+40 key shift+t
+40 expect walk_active false
+40 expect walk_stop -1
+40 expect status ~ Guided walk stopped
+# T in the Places panel starts it too.
+50 key g
+60 key t
+60 expect panel none
+60 expect walk_active true
+60 expect walk_stop 0
+# Skipping through the last stop ends the walk.
+70 key t
++1 key t
++1 key t
++1 key t
++1 expect walk_stop 4
++1 key t
++1 expect walk_active false
++1 expect status ~ the guided walk is over

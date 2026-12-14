@@ -1,0 +1,30 @@
+# R goes to the usual start, and a second R soon after goes back.
+# args: --east 0 --north 0
+5 down w
+5 down shift
+305 up shift
+305 up w
+305 expect from_start_m > 5
+310 key r
+310 expect from_start_m < 1
+310 expect status ~ Back at the start
+310 expect start_undo true
+320 key r
+320 expect status ~ Back where you were
+320 expect from_start_m > 5
+320 expect start_undo false
+# A third R goes to the start again; after the undo window it cannot be undone.
+330 key r
+330 expect from_start_m < 1
+350 key f
+350 expect mode fly
+600 key r
+600 expect start_undo true
+600 expect mode walk
+610 key r
+610 expect status ~ Back where you were
+610 expect mode fly
+# Once the window has passed, R is a fresh trip to the start, not an undo.
+620 key r
+900 key r
+900 expect status ~ Back at the start

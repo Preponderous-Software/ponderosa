@@ -1,0 +1,6 @@
+# A click on the map starts where it was clicked.
+0 expect screen start
+10 click map 0.5 0.5
+10 expect screen play
+10 expect status ~ Starting where you clicked
+10 expect mouse_held true

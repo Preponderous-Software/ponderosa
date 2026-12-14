@@ -1,0 +1,8 @@
+# S starts at the usual start, whatever row is chosen.
+# tiles: named
+0 key down
+0 key down
+10 key s
+10 expect screen play
+10 expect status ~ Starting at Old Town
+10 expect from_start_m < 1

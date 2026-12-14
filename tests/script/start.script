@@ -1,0 +1,17 @@
+# The start screen on the tiles `ponderosa build` writes (no landmarks, no street names): the usual start is the one row.
+0 expect screen start
+0 expect searching false
+0 expect row_count 1
+0 expect rows Old Town (the usual start)
+0 expect picked 0
+# Without street names, / does nothing.
+10 key slash
+10 expect searching false
+# Down wraps on one row; Enter starts there.
+20 key down
+20 expect picked 0
+50 key enter
+50 expect screen play
+50 expect status ~ Starting at Old Town
+50 expect from_start_m < 1
+50 expect mouse_held true

@@ -1,0 +1,20 @@
+# Street search with no match says so, goes nowhere on Enter, and Esc goes back to the start screen's list.
+# tiles: named
+0 key slash
+0 type zzz
+0 expect rows No street matches
+0 key enter
+0 expect screen start
+0 expect status ~ Type part of a street name
+10 key esc
+10 expect searching false
+10 expect rows ~ Old Town (the usual start)
+10 expect picked 0
+# The street Test Street runs east-west, and a click on a result row starts there too.
+20 key slash
+20 type test
+20 expect rows Test Street
+30 click row 0
+30 expect screen play
+30 expect street Test Street
+30 expect yaw near 90 1

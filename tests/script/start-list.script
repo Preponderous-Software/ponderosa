@@ -1,0 +1,20 @@
+# The start screen with landmarks: Up and Down move the choice and wrap; a number key, S and Enter start.
+# tiles: named
+0 expect rows ~ Poudre River Public Library
+0 expect row_count 6
+0 expect picked 0
+10 key down
+10 expect picked 1
+10 expect picked_label Poudre River Public Library
+20 key up
+20 key up
+20 expect picked 5
+20 expect picked_label Library Park
+30 key down
+30 expect picked 0
+# S picks the usual start, a digit the landmark with that number.
+40 key 3
+40 expect screen play
+40 expect status ~ Starting at Lincoln Center
+40 expect nearest_place 3
+40 expect nearest_place_m < 70

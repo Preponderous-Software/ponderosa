@@ -14,6 +14,7 @@
 #include "landmarks.h"
 #include "places_walk.h"
 #include "ponderosa.h"
+#include "script.h"
 #include "settings.h"
 #include "start_map.h"
 #include "street_index.h"
@@ -711,7 +712,35 @@ static void testTileReader() {
     CHECK(r.held() == 0);
 }
 
+static void testScript() {
+    std::vector<ponderosa::ScriptStep> steps;
+    std::string err;
+    CHECK(ponderosa::parseScript("# a comment\n0 key m\n  key shift+m  # same frame\n+30 expect panel bigmap\n2000ms click place 3\n  type linden st\n  click row 2\n"
+                           "130 click map 0.5 0.25\n130 click 10 20 1\ndump\n", steps, &err));
+    CHECK(steps.size() == 9);
+    CHECK(steps[0].frame == 0 && steps[1].frame == 0 && steps[1].verb == "key" && steps[1].args[0] == "shift+m");
+    CHECK(steps[2].frame == 30 && steps[2].line == 4);
+    CHECK(steps[3].frame == 120);  // 2000 ms at 60 a second
+    CHECK(steps[4].verb == "type" && steps[4].args.size() == 2 && steps[5].verb == "click" && steps[5].args[0] == "row");
+    CHECK(steps[8].verb == "dump" && steps[8].frame == 130);
+    for (const char* bad : {"key nonsense", "type", "click row", "click row x", "0 key", "10 key a\n5 key b", "frobnicate", "10", "click 1", "expect panel", "key a+zz"}) {
+        std::vector<ponderosa::ScriptStep> none;
+        CHECK(!ponderosa::parseScript(bad, none, &err));
+        CHECK(err.rfind("line ", 0) == 0);
+    }
+    CHECK(ponderosa::scancodeForName("a") == 4 && ponderosa::scancodeForName("Z") == 29 && ponderosa::scancodeForName("1") == 30 && ponderosa::scancodeForName("0") == 39);
+    CHECK(ponderosa::scancodeForName("slash") == 56 && ponderosa::scancodeForName("delete") == 76 && ponderosa::scancodeForName("shift") == 225 && ponderosa::scancodeForName("backspace") == 42 && ponderosa::scancodeForName("nope") == -1);
+    CHECK(ponderosa::expectHolds("12.0", {"12"}) && !ponderosa::expectHolds("12.5", {"12"}));
+    CHECK(ponderosa::expectHolds("Back at the start: R", {"Back", "at", "the", "start:", "R"}));
+    CHECK(ponderosa::expectHolds("Back at the start", {"~", "at", "the"}) && !ponderosa::expectHolds("Back", {"~", "at"}));
+    CHECK(ponderosa::expectHolds("Back at the start", {"!~", "Bookmark"}) && !ponderosa::expectHolds("Bookmark 1", {"!~", "Bookmark"}));
+    CHECK(ponderosa::expectHolds("3", {"!=", "4"}) && !ponderosa::expectHolds("4", {"!=", "4"}));
+    CHECK(ponderosa::expectHolds("5", {">", "4"}) && ponderosa::expectHolds("5", {"<", "6"}) && !ponderosa::expectHolds("x", {"<", "6"}));
+    CHECK(ponderosa::expectHolds("100.4", {"near", "100", "0.5"}) && !ponderosa::expectHolds("101", {"near", "100", "0.5"}));
+}
+
 int main() {
+    testScript();
     testBigMap();
     testBigMapCamera();
     testLabelLayout();

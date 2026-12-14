@@ -1,0 +1,27 @@
+# Backspace puts the settings back to the defaults, and a second Backspace soon after undoes it.
+# args: --east 0 --north 0
+0 expect walk_speed 5
+0 expect fov 95
+0 expect invert_look true
+0 expect minimap false
+10 key backspace
+10 expect walk_speed 1.4
+10 expect fov 70
+10 expect invert_look false
+10 expect minimap true
+10 expect settings_undo true
+10 expect status ~ Settings back to the defaults
+20 key backspace
+20 expect walk_speed 5
+20 expect fov 95
+20 expect invert_look true
+20 expect minimap false
+20 expect settings_undo false
+20 expect status ~ Your settings are back
+# After the undo window the second Backspace is a new reset, not an undo.
+30 key backspace
+30 expect fov 70
++400 expect settings_undo false
++0 key backspace
++0 expect status ~ Settings back to the defaults
++0 expect fov 70

@@ -20,6 +20,7 @@
 #include "landmarks.h"
 #include "places_walk.h"
 #include "ponderosa.h"
+#include "script.h"
 #include "settings.h"
 #include "start_map.h"
 #include "street_index.h"
@@ -75,10 +76,15 @@ constexpr const char* kUsage =
     "  --guided           start the guided walk (T) before the screenshot\n"
     "  --start-screen     draw the start screen; --east/--north mark \"you were here\", --start-pick N selects a row\n"
     "\n"
+    "Scripted input, for tests (docs/scripted-input.md):\n"
+    "  --script FILE      play key presses and clicks from FILE into the real event loop with no window,\n"
+    "                     check its expect lines, print the final state as JSON; never writes settings\n"
+    "  --settings FILE    read the settings from FILE (a script starts from defaults without it)\n"
+    "\n"
     "Press H in the window for the controls.\n";
 
 struct Args {
-    std::string tiles, screenshot;  // tiles: empty means the tiles folder beside the program
+    std::string tiles, screenshot, script, settings;  // tiles: empty means the tiles folder beside the program
     bool fly = false;
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = 40, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
@@ -144,6 +150,8 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--guided") a.guided = true;
         else if (k == "--start-pick") a.startPick = std::atoi(val());
         else if (k == "--screenshot") a.screenshot = val();
+        else if (k == "--script") a.script = val();
+        else if (k == "--settings") a.settings = val();
         else {
             std::fprintf(stderr, "ponderosa: unknown option %s (--help lists the options)\n", k.c_str());
             return false;
@@ -153,11 +161,19 @@ bool parse(int argc, char** argv, Args& a) {
         std::fprintf(stderr, "ponderosa: --width and --height take a whole number of pixels above 0\n");
         return false;
     }
+    if (!a.script.empty() && a.headless) {
+        std::fprintf(stderr, "ponderosa: --script replaces --headless\n");
+        return false;
+    }
     return true;
 }
 
+std::string gSettingsFile;  // --settings FILE
+bool gKeepSettings = false;  // a scripted run leaves the settings as they were, so a test can start from them again
+
 // %APPDATA%/ponderosa, or the XDG config folder. Outside the program's own folder, so a rebuild cannot lose it.
 std::filesystem::path settingsPath() {
+    if (!gSettingsFile.empty()) return gSettingsFile;
     if (const char* d = std::getenv("APPDATA")) return std::filesystem::path(d) / "ponderosa" / "settings.txt";
     if (const char* d = std::getenv("XDG_CONFIG_HOME")) return std::filesystem::path(d) / "ponderosa" / "settings.txt";
     if (const char* d = std::getenv("HOME")) return std::filesystem::path(d) / ".config" / "ponderosa" / "settings.txt";
@@ -172,6 +188,7 @@ ponderosa::Settings loadSettings() {
 }
 
 void saveSettings(const ponderosa::Settings& s) {
+    if (gKeepSettings) return;
     const std::filesystem::path path = settingsPath();
     if (path.empty()) return;
     std::error_code ignored;  // settings are a convenience: failing to keep them must not stop anything
@@ -218,8 +235,22 @@ void fatal(const std::string& what, bool popup) {
 int main(int argc, char** argv) {
     Args a;
     if (!parse(argc, argv, a)) return 2;
+    const bool scripted = !a.script.empty();  // no window, but the interactive loop, a frame at a time
+    gSettingsFile = a.settings;
+    gKeepSettings = scripted;
+    std::vector<ponderosa::ScriptStep> steps;
+    if (scripted) {
+        std::ifstream in(a.script);
+        std::ostringstream text;
+        text << in.rdbuf();
+        std::string why;
+        if (!in || !ponderosa::parseScript(text.str(), steps, &why)) {
+            std::fprintf(stderr, "ponderosa: %s: %s\n", a.script.c_str(), in ? why.c_str() : "cannot read it");
+            return 2;
+        }
+    }
     // A render has to come out the same for everyone, so only a window reads or writes saved settings.
-    const ponderosa::Settings saved = a.headless ? ponderosa::Settings{} : loadSettings();
+    const ponderosa::Settings saved = a.headless || (scripted && a.settings.empty()) ? ponderosa::Settings{} : loadSettings();
     if (!a.radiusGiven && !a.headless) a.radius = saved.viewRadius;
     if (a.tiles.empty()) a.tiles = streetkit::findTiles(argc > 0 ? argv[0] : "");
     if (a.tiles.empty()) {
@@ -243,10 +274,10 @@ int main(int argc, char** argv) {
     StrataEngineDesc desc{};
     desc.struct_size = sizeof desc;
     desc.abi_version = STRATA_ABI_VERSION;
-    desc.surface = a.headless ? STRATA_SURFACE_HEADLESS : STRATA_SURFACE_WINDOW;
+    desc.surface = a.headless || scripted ? STRATA_SURFACE_HEADLESS : STRATA_SURFACE_WINDOW;
     desc.width = a.width;
     desc.height = a.height;
-    desc.flags = a.headless ? 0u : static_cast<uint32_t>(STRATA_FLAG_VSYNC);
+    desc.flags = a.headless || scripted ? 0u : static_cast<uint32_t>(STRATA_FLAG_VSYNC);
     desc.title = "ponderosa";
     StrataEngine* engine = nullptr;
     if (!check(strata_create(&desc, &engine), "cannot start the renderer")) return 1;
@@ -926,7 +957,8 @@ int main(int argc, char** argv) {
         if (radius == before) say(steps > 0 ? "That is the longest view" : "That is the shortest view");
         else say("View " + std::to_string(static_cast<int>(radius)) + " m");
     };
-    auto holdMouse = [&](bool hold) { mouseHeld = check(strata_set_relative_mouse_mode(engine, hold ? 1 : 0), "mouse look") && hold; };
+    // A scripted run has no window to capture the mouse, so it only keeps the flag the loop reads.
+    auto holdMouse = [&](bool hold) { mouseHeld = (scripted || check(strata_set_relative_mouse_mode(engine, hold ? 1 : 0), "mouse look")) && hold; };
     auto playerEast = [&]() { return origin.ix * static_cast<double>(manifest.tileSize) + walker.x; };
     auto playerNorth = [&]() { return (origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z; };
     auto openPlaces = [&] {
@@ -1017,9 +1049,160 @@ int main(int argc, char** argv) {
             h = dh;
         }
     }
+    long frame = 0;  // a scripted run counts frames, 60 a second, in place of the clock
+    int failures = 0;
+    size_t nextStep = 0;
+    using Fields = std::vector<std::pair<std::string, std::string>>;
+    // Everything a script can check, and what --script prints. Strings that are numbers or true/false print bare.
+    auto stateFields = [&]() -> Fields {
+        const double east = playerEast(), north = playerNorth();
+        char buf[32];
+        auto f = [&](double v) { std::snprintf(buf, sizeof buf, "%.2f", v); return std::string(buf); };
+        auto yes = [](bool b) { return std::string(b ? "true" : "false"); };
+        int nearest = 0;
+        double nearestM = 0;
+        for (size_t i = 0; i < places.size(); ++i) {
+            const double d = ponderosa::placeDistance(places[i], east, north);
+            if (i == 0 || d < nearestM) nearestM = d, nearest = static_cast<int>(i) + 1;
+        }
+        const int street = manifest.streets.streetAt(east, north, 60);
+        std::string rowList;
+        for (const StartRow& r : rows) rowList += (rowList.empty() ? "" : " | ") + r.label;
+        const char* panel = bigMap ? "bigmap" : placesOpen ? "places" : helpOpen ? "help" : "none";
+        std::string settingsText = ponderosa::formatSettings(currentSettings());
+        std::replace(settingsText.begin(), settingsText.end(), '\n', ' ');
+        return {{"frame", std::to_string(frame)},
+                {"screen", startScreen ? "start" : "play"}, {"searching", yes(searching)}, {"query", query},
+                {"rows", rowList}, {"row_count", std::to_string(rows.size())}, {"picked", std::to_string(picked)},
+                {"picked_label", rows.empty() ? "" : rows[static_cast<size_t>(picked)].label},
+                {"east", f(east - manifest.startEast)}, {"north", f(north - manifest.startNorth)},
+                {"yaw", f(walker.yawDeg)}, {"pitch", f(walker.pitchDeg)},
+                {"height", f(std::max(0.0f, walker.eyeY - stream.groundAt(walker.x, walker.z)))},
+                {"from_start_m", f(std::hypot(east - startEast, north - startNorth))},
+                {"mode", flying ? "fly" : "walk"}, {"time", f(light.time_of_day)}, {"panel", panel},
+                {"minimap", yes(minimap)}, {"hud", yes(hud)}, {"mouse_held", yes(mouseHeld)},
+                {"walk_active", yes(walk.active())}, {"walk_next", std::to_string(walk.active() ? static_cast<int>(walk.next()) : -1)},
+                {"walk_stop", std::to_string(walk.active() ? static_cast<int>(walk.position()) : -1)}, {"walk_count", std::to_string(walk.count())}, {"place_sel", std::to_string(placeSel)},
+                {"place_count", std::to_string(places.size())}, {"nearest_place", std::to_string(nearest)}, {"nearest_place_m", f(nearestM)},
+                {"street", street >= 0 ? manifest.streets.names[static_cast<size_t>(street)] : ""},
+                {"status", note}, {"status_visible", yes(noteLeft > 0)},
+                {"settings_undo", yes(undoSettings.open())}, {"start_undo", yes(undoStart.open())},
+                {"bookmarks", std::to_string(bookmarks.size())}, {"settings", settingsText},
+                {"walk_speed", f(walkSpeed)}, {"fly_speed", f(flySpeed)}, {"view_radius", f(stream.viewRadius())},
+                {"fov", f(fov)}, {"sensitivity", f(sensitivity)}, {"invert_look", yes(invertLook)}};
+    };
+    auto dumpJson = [&]() {
+        std::string out = "{";
+        for (const auto& [k, v] : stateFields()) {
+            double n;
+            std::string value = v;
+            if (!(ponderosa::asNumber(v, n) || v == "true" || v == "false")) {
+                value = "\"";
+                for (char c : v) {
+                    if (c == '"' || c == '\\') value += '\\', value += c;
+                    else if (c == '\n') value += "\\n";
+                    else value += c;
+                }
+                value += '"';
+            }
+            out += (out.size() > 1 ? ",\"" : "\"") + k + "\":" + value;
+        }
+        std::puts((out + "}").c_str());
+    };
+    auto make = [](int32_t type, int32_t scancode = 0, int32_t button = 0) {
+        StrataEvent ev{};
+        ev.type = type, ev.scancode = scancode, ev.button = button;
+        return ev;
+    };
+    auto push = [&](const StrataEvent& ev) { check(strata_push_event(engine, &ev), "scripted input"); };
+    auto pushKey = [&](const std::string& names, bool down, bool up) {  // "shift+m": every key down, then up in reverse
+        std::vector<int> codes;
+        for (size_t from = 0, plus = 0; plus != std::string::npos; from = plus + 1) {
+            plus = names.find('+', from);
+            codes.push_back(ponderosa::scancodeForName(names.substr(from, plus == std::string::npos ? plus : plus - from)));
+        }
+        for (size_t i = 0; down && i < codes.size(); ++i) push(make(STRATA_EVENT_KEY_DOWN, codes[i]));
+        for (size_t i = codes.size(); up && i-- > 0;) push(make(STRATA_EVENT_KEY_UP, codes[i]));
+    };
+    auto runStep = [&](const ponderosa::ScriptStep& st) {
+        const std::string& v = st.verb;
+        if (v == "key" || v == "down" || v == "up") {
+            pushKey(st.args[0], v != "up", v != "down");
+        } else if (v == "type") {
+            std::string text;
+            for (const std::string& word : st.args) text += (text.empty() ? "" : " ") + word;
+            for (size_t i = 0; i < text.size(); ++i) {  // one character a event, as a keyboard types
+                StrataEvent ev = make(STRATA_EVENT_TEXT_INPUT);
+                ev.text[0] = text[i];
+                push(ev);
+            }
+        } else if (v == "click" || v == "move") {
+            float x = 0, y = 0;
+            int button = 1;
+            // `map` is the map that is up: the start screen's, or the large map's.
+            const ponderosa::MapView view = startScreen ? startPlan.map : bigView();
+            if (v == "click" && st.args[0] == "place") {
+                const size_t i = static_cast<size_t>(std::atoi(st.args[1].c_str()));
+                if (i < 1 || i > mapPlaces.size()) std::fprintf(stderr, "script line %d: no place %zu\n", st.line, i), ++failures;
+                else x = bigView().toX(mapPlaces[i - 1].east), y = bigView().toY(mapPlaces[i - 1].north);
+            } else if (v == "click" && st.args[0] == "row") {
+                const int row = std::atoi(st.args[1].c_str());
+                if (!startScreen || row < firstShown() || row >= firstShown() + startPlan.listRows() || row >= static_cast<int>(rows.size()))
+                    std::fprintf(stderr, "script line %d: row %d is not showing\n", st.line, row), ++failures;
+                else x = startPlan.listX + 10, y = rowTop(row, firstShown()) + startPlan.gap / 2 - 2;
+            } else if (v == "click" && st.args[0] == "map") {
+                x = view.x + static_cast<float>(std::atof(st.args[1].c_str())) * view.w;
+                y = view.y + static_cast<float>(std::atof(st.args[2].c_str())) * view.h;
+            } else {
+                x = static_cast<float>(std::atof(st.args[0].c_str()));
+                y = static_cast<float>(std::atof(st.args[1].c_str()));
+                if (st.args.size() > 2) button = std::atoi(st.args[2].c_str());
+            }
+            StrataEvent motion = make(STRATA_EVENT_MOUSE_MOTION);
+            motion.x = x, motion.y = y;
+            push(motion);
+            if (v == "click") {
+                StrataEvent down = make(STRATA_EVENT_MOUSE_BUTTON_DOWN, 0, button);
+                down.x = x, down.y = y;
+                push(down);
+                StrataEvent up = down;
+                up.type = STRATA_EVENT_MOUSE_BUTTON_UP;
+                push(up);
+            }
+        } else if (v == "wheel") {
+            StrataEvent wheel = make(STRATA_EVENT_MOUSE_WHEEL);
+            wheel.y = static_cast<float>(std::atof(st.args[0].c_str()));
+            push(wheel);
+        } else if (v == "quit") {
+            push(make(STRATA_EVENT_QUIT));
+        } else if (v == "dump") {
+            dumpJson();
+        } else if (v == "expect") {  // the events before it are all handled by now: this is called only with the queue empty
+            std::string got, why;
+            bool known = false;
+            for (const auto& [k, value] : stateFields())
+                if (k == st.args[0]) got = value, known = true;
+            if (!known) why = "no such field";
+            const std::vector<std::string> want(st.args.begin() + 1, st.args.end());
+            if (known && ponderosa::expectHolds(got, want, &why)) return;
+            std::string wanted;
+            for (const std::string& x : want) wanted += (wanted.empty() ? "" : " ") + x;
+            std::fprintf(stderr, "script line %d, frame %ld: expected %s %s, got \"%s\" (%s)\n", st.line, frame, st.args[0].c_str(), wanted.c_str(), got.c_str(), why.c_str());
+            ++failures;
+        }
+    };
+    // The next event: the engine's own, then (in a script) the steps that are due, each after everything before it was handled.
+    auto nextEvent = [&](StrataEvent& ev) -> bool {
+        for (;;) {
+            if (strata_poll_event(engine, &ev)) return true;
+            if (!scripted || nextStep >= steps.size() || steps[nextStep].frame > frame) return false;
+            runStep(steps[nextStep++]);
+        }
+    };
+    if (scripted && startScreen) planStart();
     while (running) {
         StrataEvent e;
-        while (strata_poll_event(engine, &e)) {
+        while (nextEvent(e)) {
             if (e.type == STRATA_EVENT_MOUSE_MOTION || e.type == STRATA_EVENT_MOUSE_BUTTON_DOWN || e.type == STRATA_EVENT_MOUSE_BUTTON_UP) {
                 e.x *= mouseScale;  // to drawable pixels, once, for every use below
                 e.y *= mouseScale;
@@ -1335,7 +1518,7 @@ int main(int argc, char** argv) {
             }
         }
         const auto now = Clock::now();
-        const float elapsed = std::chrono::duration<float>(now - last).count(), dt = ponderosa::frameStep(elapsed);
+        const float elapsed = scripted ? 1.0f / 60.0f : std::chrono::duration<float>(now - last).count(), dt = ponderosa::frameStep(elapsed);
         last = now;
         if (elapsed > 0) fps += (1.0f / elapsed - fps) * std::min(1.0f, elapsed * 2);  // about half a second of smoothing
         noteLeft -= dt;
@@ -1372,10 +1555,28 @@ int main(int argc, char** argv) {
         sinceLoad += dt;
         const int loadsBefore = stream.loads();
         const bool missing = stream.overTile(walker.x, walker.z) && !stream.walkable(walker.x, walker.z);
-        if (!stream.update(walker.x, walker.z, ponderosa::loadDue(sinceLoad, missing) ? 1 : 0) || !draw() ||
-            !check(strata_present(engine), "present"))
+        // A scripted run checks what the loop does, not how it looks: no frame is drawn, but the start screen's layout is
+        // planned, which is what its clicks are read against.
+        if (scripted) {
+            if (!stream.update(walker.x, walker.z, ponderosa::loadDue(sinceLoad, missing) ? 1 : 0)) running = false, failed = true;
+            if (startScreen) planStart();
+        } else if (!stream.update(walker.x, walker.z, ponderosa::loadDue(sinceLoad, missing) ? 1 : 0) || !draw() ||
+                   !check(strata_present(engine), "present")) {
             running = false, failed = true;
+        }
         if (stream.loads() != loadsBefore) sinceLoad = 0;
+        ++frame;
+        if (scripted && nextStep >= steps.size()) running = false;
+    }
+    if (scripted) {
+        if (!failed && nextStep < steps.size()) {  // the run ended (Esc on the start screen, a quit) before the script did
+            std::fprintf(stderr, "script line %d: the program ended first (%zu steps never ran)\n", steps[nextStep].line, steps.size() - nextStep);
+            ++failures;
+        }
+        dumpJson();
+        strata_destroy(engine);
+        if (failures) std::fprintf(stderr, "ponderosa: %d scripted check%s failed\n", failures, failures == 1 ? "" : "s");
+        return failures || failed ? 1 : 0;
     }
     saveSettings(currentSettings());
     strata_destroy(engine);

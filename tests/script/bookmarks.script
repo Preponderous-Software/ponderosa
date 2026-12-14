@@ -1,0 +1,16 @@
+# B saves a bookmark where the player stands, named for the street, and the start screen lists it.
+# tiles: named
+# args: --east 0 --north 0
+0 expect bookmarks 0
+0 expect settings !~ mark1
+10 key b
+10 expect bookmarks 1
+10 expect status ~ Saved as Bookmark 1
+10 expect rows ~ Bookmark 1 near Test Street
+10 expect settings ~ mark1_east 0.0
+# Turn, move and save another: the next free number.
+20 key left
+30 key b
+30 expect bookmarks 2
+30 expect status ~ Saved as Bookmark 2
+30 expect rows ~ Bookmark 2 near Test Street
