@@ -392,8 +392,10 @@ int main(int argc, char** argv) {
                     std::snprintf(text, sizeof text, "Mouse sensitivity %.2f", static_cast<double>(sensitivity));
                     say(text);
                 } else if (e.scancode == k9 || e.scancode == k0) {
+                    const float before = fov;
                     fov = ponderosa::stepFov(fov, e.scancode == k0 ? 1 : -1);
-                    say("Field of view " + std::to_string(static_cast<int>(fov)));
+                    if (fov == before) say(e.scancode == k0 ? "That is the widest view" : "That is the narrowest view");
+                    else say("Field of view " + std::to_string(static_cast<int>(fov)));
                 } else if (e.scancode == kMinus) changeView(-1);
                 else if (e.scancode == kEquals) changeView(1);
                 if (e.repeat) break;
