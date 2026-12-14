@@ -572,14 +572,25 @@ int main(int argc, char** argv) {
         return check(strata_submit_text(engine, &north8, 1), "minimap north");
     };
     // ---- The large map (Shift+M, or a click on the minimap): the start screen's map, with the player on it. ----
-    bool bigMap = false, mapMouseWas = false;
+    bool bigMap = false, mapMouseWas = false, mapPressed = false, mapDragging = false;
+    float mapPressX = 0, mapPressY = 0;
+    ponderosa::BigMapCamera mapCam;
+    const ponderosa::WorldBox bigBox = ponderosa::overviewBox(overview);
+    size_t longestPlace = 0;
+    for (const auto& p : mapPlaces) longestPlace = std::max(longestPlace, p.name.size());
     std::vector<StrataRect> bigRects;
-    std::pair<int, int> bigFor{-1, -1};
-    auto bigView = [&]() { return ponderosa::bigMapView(w, h, ponderosa::overviewBox(overview)); };
+    std::vector<double> bigFor;  // what bigRects were built for: window, zoom and centre
+    auto bigLayout = [&]() { return ponderosa::bigMapLayout(w, h, longestPlace); };
+    auto bigView = [&]() {
+        ponderosa::clampCamera(mapCam, bigLayout(), bigBox);
+        return ponderosa::cameraView(mapCam, bigLayout(), bigBox);
+    };
     auto drawBigMap = [&]() -> bool {
+        const ponderosa::BigMapLayout lay = bigLayout();
         const ponderosa::MapView view = bigView();
-        if (bigFor != std::make_pair(w, h)) {
-            bigFor = {w, h};
+        const std::vector<double> key = {static_cast<double>(w), static_cast<double>(h), mapCam.zoom, mapCam.east, mapCam.north};
+        if (bigFor != key) {
+            bigFor = key;
             bigRects.clear();
             for (const auto& c : ponderosa::mapCells(overview, view, 4)) bigRects.push_back({c.x, c.y, c.w, c.h, {linear(c.r), linear(c.g), linear(c.b), 1}});
         }
@@ -589,31 +600,80 @@ int main(int argc, char** argv) {
             return false;
         const double east = origin.ix * static_cast<double>(manifest.tileSize) + walker.x;
         const double north = (origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z;
-        const int hover = ponderosa::placeAt(view, mapPlaces, mouseX, mouseY);
+        // The landmark under the mouse: its pin, or its row in the list beside the map.
+        const int legendHover = ponderosa::legendRowAt(lay, mapPlaces.size(), mouseX, mouseY);
+        const int hover = legendHover >= 0 ? legendHover : ponderosa::placeAt(view, mapPlaces, mouseX, mouseY);
         std::vector<StrataRect> shapes;
+        std::vector<ponderosa::LabelPin> labelPins;
+        std::vector<size_t> labelled;  // which landmark each of labelPins is
         for (size_t i = 0; i < mapPlaces.size(); ++i) {
-            const float px = view.toX(mapPlaces[i].east), py = view.toY(mapPlaces[i].north), half = static_cast<int>(i) == hover ? 6.0f : 5.0f;
-            shapes.push_back({px - half - 2, py - half - 2, 2 * half + 4, 2 * half + 4, {0.02f, 0.02f, 0.02f, 1}});
+            const float px = view.toX(mapPlaces[i].east), py = view.toY(mapPlaces[i].north);
+            if (!view.contains(px, py)) continue;  // zoomed past it
             const bool lit = static_cast<int>(i) == hover;
+            const float half = lit ? 6.0f : 5.0f;
+            if (lit) shapes.push_back({px - half - 4, py - half - 4, 2 * half + 8, 2 * half + 8, {1, 1, 1, 1}});
+            shapes.push_back({px - half - 2, py - half - 2, 2 * half + 4, 2 * half + 4, {0.02f, 0.02f, 0.02f, 1}});
             shapes.push_back({px - half, py - half, 2 * half, 2 * half, {lit ? 1.0f : 0.9f, lit ? 0.95f : 0.55f, lit ? 0.4f : 0.1f, 1}});
+            const float digits = static_cast<float>(std::to_string(i + 1).size());
+            labelPins.push_back({px, py, digits * 12 + 2, 12});
+            labelled.push_back(i);
+        }
+        // Numbers that crowd each other are moved apart and joined to their pins by a line.
+        const std::vector<ponderosa::LabelSpot> spots = ponderosa::layoutLabels(labelPins, lay.x, lay.y, lay.w, lay.h, 8);
+        for (size_t k = 0; k < spots.size(); ++k) {
+            if (!spots[k].leader) continue;
+            const float tx = std::clamp(labelPins[k].x, spots[k].x, spots[k].x + labelPins[k].w), ty = std::clamp(labelPins[k].y, spots[k].y, spots[k].y + labelPins[k].h);
+            const float dx = tx - labelPins[k].x, dy = ty - labelPins[k].y, len = std::max(1.0f, std::hypot(dx, dy));
+            for (float t = 6; t < len; t += 2) shapes.push_back({labelPins[k].x + dx / len * t - 1, labelPins[k].y + dy / len * t - 1, 2, 2, {1, 0.85f, 0.35f, 1}});
         }
         for (const auto& c : ponderosa::headingArrow(view.toX(east), view.toY(north), walker.yawDeg))
             shapes.push_back({c.x, c.y, c.w, c.h, {linear(c.r), linear(c.g), linear(c.b), 1}});
+        // The list of names beside the map, the hovered one lit.
+        if (lay.legend) {
+            shapes.push_back({lay.legendX, lay.legendY, lay.legendW, lay.legendH, {0, 0, 0, 0.7f}});
+            if (hover >= 0 && hover < lay.legendRows())
+                shapes.push_back({lay.legendX + 2, lay.legendY + 6 + static_cast<float>(hover) * lay.legendGap, lay.legendW - 4, lay.legendGap, {1, 0.8f, 0.2f, 0.4f}});
+        }
         if (!check(strata_submit_rects(engine, shapes.data(), static_cast<int32_t>(shapes.size())), "big map marks")) return false;
         const float white[4] = {1, 1, 1, 1}, gold[4] = {1, 0.85f, 0.35f, 1}, yellow[4] = {1, 0.9f, 0.5f, 1};
-        const std::string title = "Click a spot to go there. Esc or M closes the map";
-        if (!writeLines((static_cast<float>(w) - static_cast<float>(title.size()) * kGlyph) / 2, 10, title, white)) return false;
-        std::vector<std::string> numbers;
-        std::vector<StrataText> labels;
+        const std::string title = lay.w < 520 ? "Click a spot to go there" : "Click a place or a spot on the map to go there";
+        if (!writeLines(std::max(8.0f, (static_cast<float>(w) - static_cast<float>(title.size()) * kGlyph) / 2), 10, title, white)) return false;
+        std::vector<std::string> numbers, rowsText;
         for (size_t i = 0; i < mapPlaces.size(); ++i) numbers.push_back(std::to_string(i + 1));
-        for (size_t i = 0; i < mapPlaces.size(); ++i)
-            labels.push_back({view.toX(mapPlaces[i].east) + 8, view.toY(mapPlaces[i].north) - 14, 12, STRATA_TEXT_SHADOW, {gold[0], gold[1], gold[2], 1}, numbers[i].c_str()});
+        std::vector<StrataText> labels;
+        for (size_t k = 0; k < spots.size(); ++k)
+            labels.push_back({spots[k].x, spots[k].y, 12, STRATA_TEXT_SHADOW, {gold[0], gold[1], gold[2], 1}, numbers[labelled[k]].c_str()});
         if (!labels.empty() && !check(strata_submit_text(engine, labels.data(), static_cast<int32_t>(labels.size())), "big map numbers")) return false;
+        if (lay.legend) {
+            std::vector<StrataText> rowsOut;
+            rowsText.reserve(mapPlaces.size());
+            for (size_t i = 0; i < mapPlaces.size() && static_cast<int>(i) < lay.legendRows(); ++i) {
+                std::string name = mapPlaces[i].name;
+                const size_t room = static_cast<size_t>(std::max(4, lay.legendChars() - 4));
+                if (name.size() > room) name = name.substr(0, room - 2) + "..";
+                char line[160];
+                std::snprintf(line, sizeof line, "%2zu  %s", i + 1, name.c_str());
+                rowsText.push_back(line);
+                const bool lit = static_cast<int>(i) == hover;
+                const float g = lit ? 1.0f : 0.85f, b = lit ? 1.0f : 0.35f;
+                rowsOut.push_back({lay.legendX + 8, lay.legendY + 8 + static_cast<float>(i) * lay.legendGap, lay.legendGlyph, STRATA_TEXT_SHADOW, {1, g, b, 1},
+                                   rowsText.back().c_str()});
+            }
+            if (!rowsOut.empty() && !check(strata_submit_text(engine, rowsOut.data(), static_cast<int32_t>(rowsOut.size())), "big map list")) return false;
+        }
+        // The hovered name, large and on a dark strip, so it reads over any ground.
         if (hover >= 0) {
             const std::string name = std::to_string(hover + 1) + "  " + mapPlaces[static_cast<size_t>(hover)].name;
-            if (!writeLines((static_cast<float>(w) - static_cast<float>(name.size()) * kGlyph) / 2, static_cast<float>(h) - 70, name, gold)) return false;
+            const float tw = static_cast<float>(name.size()) * kGlyph + 16, th = kGlyph + 12;
+            // At a fixed spot along the bottom of the map, so it never hides the crowded pins it names.
+            const float tx = lay.x + 4, ty = lay.y + lay.h - th - 4;
+            const StrataRect strip{tx, ty, tw, th, {0, 0, 0, 0.88f}};
+            if (!check(strata_submit_rects(engine, &strip, 1), "big map name strip") || !writeLines(tx + 8, ty + 6, name, gold)) return false;
         }
-        if (noteLeft > 0 && !writeLines((static_cast<float>(w) - static_cast<float>(note.size()) * kGlyph) / 2, static_cast<float>(h) - 44, note, yellow)) return false;
+        const std::string hint = w < 760 ? "Wheel zooms. Drag moves. Esc closes" : "Mouse wheel or + - zooms. Drag or arrow keys move. 0 resets. Esc or M closes";
+        const StrataText hintText{std::max(4.0f, (static_cast<float>(w) - static_cast<float>(hint.size()) * 12) / 2), static_cast<float>(h) - 24, 12, STRATA_TEXT_SHADOW, {0.8f, 0.85f, 0.9f, 1}, hint.c_str()};
+        if (!check(strata_submit_text(engine, &hintText, 1), "big map hint")) return false;
+        if (noteLeft > 0 && !writeLines((static_cast<float>(w) - static_cast<float>(note.size()) * kGlyph) / 2, static_cast<float>(h) - 56, note, yellow)) return false;
         return true;
     };
     // The Places panel: the landmarks in a list, the highlighted one's kind beneath.
@@ -683,8 +743,15 @@ int main(int argc, char** argv) {
         // Shift's speed while it is held and the player is moving, the cruising speed otherwise.
         const float cruise = flying ? flySpeed : walkSpeed;
         const float shown = hurrying ? cruise * (flying ? streetkit::kFlyFastSpeed / streetkit::kFlySpeed : streetkit::kRunSpeed / streetkit::kWalkSpeed) : cruise;
+        // A tile that cannot be read is not coming: it is counted apart, not as "loading" for ever.
+        int unreadableNear = 0;
+        for (const auto& k : unreadable) {
+            const float cx = static_cast<float>((k.first + 0.5) * manifest.tileSize - origin.ix * static_cast<double>(manifest.tileSize)) - walker.x;
+            const float cz = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - (k.second + 0.5) * manifest.tileSize) - walker.z;
+            if (std::hypot(cx, cz) <= stream.viewRadius() + static_cast<float>(manifest.tileSize)) ++unreadableNear;
+        }
         const ponderosa::HudState state{flying, shown, stream.viewRadius(),
-                                        walker.eyeY + walker.hop - stream.groundAt(walker.x, walker.z), walker.yawDeg, fps, stream.tileCount(), stream.waiting(), light.time_of_day};
+                                        walker.eyeY + walker.hop - stream.groundAt(walker.x, walker.z), walker.yawDeg, fps, stream.tileCount(), std::max(0, stream.waiting() - unreadableNear), light.time_of_day, unreadableNear};
         const std::string text = ponderosa::hudText(state);
         const float white[4] = {1, 1, 1, 1};
         const StrataRect panel{8, 8, 24 * kGlyph + 16, 7 * kLineGap + 10, {0, 0, 0, 0.5f}};  // "tiles   123 +45 loading" fits
@@ -861,6 +928,8 @@ int main(int argc, char** argv) {
         }
         mapMouseWas = mouseHeld;
         holdMouse(false);
+        mapCam = {1, bigBox.west + bigBox.spanEast / 2, bigBox.north - bigBox.spanNorth / 2};  // the whole city
+        mapPressed = mapDragging = false;
         bigMap = true;
         helpOpen = helpAtStart = false;
     };
@@ -888,9 +957,24 @@ int main(int argc, char** argv) {
     int shots = 0;
     auto last = Clock::now();
     float sinceLoad = 0;
+    // SDL reports the mouse in window points and the screen is drawn in pixels: they differ on a scaled display.
+    float mouseScale = 1;
+    if (!a.headless) {
+        int dw = 0, dh = 0;
+        strata_get_drawable_size(engine, &dw, &dh);
+        mouseScale = ponderosa::mouseScaleFor(dw, a.width);
+        if (dw > 0 && dh > 0) {
+            w = dw;
+            h = dh;
+        }
+    }
     while (running) {
         StrataEvent e;
         while (strata_poll_event(engine, &e)) {
+            if (e.type == STRATA_EVENT_MOUSE_MOTION || e.type == STRATA_EVENT_MOUSE_BUTTON_DOWN || e.type == STRATA_EVENT_MOUSE_BUTTON_UP) {
+                e.x *= mouseScale;  // to drawable pixels, once, for every use below
+                e.y *= mouseScale;
+            }
             switch (e.type) {
             case STRATA_EVENT_QUIT: running = false; break;
             case STRATA_EVENT_RESIZED: strata_get_drawable_size(engine, &w, &h); break;
@@ -946,7 +1030,20 @@ int main(int argc, char** argv) {
                     break;
                 }
                 if (bigMap) {
-                    if (!e.repeat && (e.scancode == kEscape || e.scancode == kM)) closeBigMap();
+                    if (!e.repeat && (e.scancode == kEscape || e.scancode == kM)) {
+                        closeBigMap();
+                        break;
+                    }
+                    const ponderosa::BigMapLayout lay = bigLayout();
+                    const float step = 80, cx = lay.x + lay.w / 2, cy = lay.y + lay.h / 2;
+                    // Arrow keys move the map under the window, so the view moves the way the key points.
+                    if (e.scancode == kLeft) ponderosa::panCamera(mapCam, lay, bigBox, step, 0);
+                    else if (e.scancode == kRight) ponderosa::panCamera(mapCam, lay, bigBox, -step, 0);
+                    else if (e.scancode == kUp) ponderosa::panCamera(mapCam, lay, bigBox, 0, step);
+                    else if (e.scancode == kDown) ponderosa::panCamera(mapCam, lay, bigBox, 0, -step);
+                    else if (e.scancode == kEquals) ponderosa::zoomCameraAt(mapCam, lay, bigBox, cx, cy, 1.5);
+                    else if (e.scancode == kMinus) ponderosa::zoomCameraAt(mapCam, lay, bigBox, cx, cy, 1 / 1.5);
+                    else if (!e.repeat && e.scancode == k0) mapCam = {1, bigBox.west + bigBox.spanEast / 2, bigBox.north - bigBox.spanNorth / 2};
                     break;
                 }
                 if (placesOpen) {
@@ -1110,13 +1207,12 @@ int main(int argc, char** argv) {
                     break;
                 }
                 if (bigMap) {
-                    if (e.button != 1) break;
-                    const ponderosa::MapTarget t = ponderosa::mapClick(bigView(), mapPlaces, e.x, e.y);
-                    if (t.ok && placeWalker(t.east, t.north, walker.yawDeg, walker.pitchDeg)) {
-                        say(t.place >= 0 ? mapPlaces[static_cast<size_t>(t.place)].name : "Went where you clicked");
-                        closeBigMap();
-                    } else {
-                        say("That is off the map");
+                    // A click acts on release, so a drag can move the map instead.
+                    if (e.button == 1) {
+                        mapPressed = true;
+                        mapDragging = false;
+                        mapPressX = mouseX = e.x;
+                        mapPressY = mouseY = e.y;
                     }
                 } else if (!mouseHeld && minimap && miniFor.contains(e.x, e.y)) {
                     openBigMap();  // a click on the corner map opens it large
@@ -1124,8 +1220,33 @@ int main(int argc, char** argv) {
                     holdMouse(true);
                 }
                 break;
+            case STRATA_EVENT_MOUSE_BUTTON_UP:
+                if (bigMap && e.button == 1 && mapPressed) {
+                    mapPressed = false;
+                    if (mapDragging) {
+                        mapDragging = false;
+                        break;
+                    }
+                    const ponderosa::BigMapLayout lay = bigLayout();
+                    const int row = ponderosa::legendRowAt(lay, mapPlaces.size(), e.x, e.y);
+                    ponderosa::MapTarget t;
+                    if (row >= 0) t = {true, mapPlaces[static_cast<size_t>(row)].east, mapPlaces[static_cast<size_t>(row)].north, row};
+                    else t = ponderosa::mapClick(bigView(), mapPlaces, e.x, e.y);
+                    if (t.ok && placeWalker(t.east, t.north, walker.yawDeg, walker.pitchDeg)) {
+                        say(t.place >= 0 ? mapPlaces[static_cast<size_t>(t.place)].name : "Went where you clicked");
+                        closeBigMap();
+                    } else {
+                        say("That is off the map");
+                    }
+                }
+                break;
             case STRATA_EVENT_MOUSE_WHEEL:
-                if (e.y != 0) changeSpeed(e.y > 0 ? 1 : -1);
+                if (bigMap) {
+                    const float notches = std::clamp(e.y, -3.0f, 3.0f);  // the wheel zooms the map about the cursor
+                    if (notches != 0) ponderosa::zoomCameraAt(mapCam, bigLayout(), bigBox, mouseX, mouseY, std::pow(1.3, static_cast<double>(notches)));
+                } else if (e.y != 0) {
+                    changeSpeed(e.y > 0 ? 1 : -1);
+                }
                 break;
             case STRATA_EVENT_MOUSE_MOTION:
                 if (startScreen) {
@@ -1149,6 +1270,12 @@ int main(int argc, char** argv) {
                     break;
                 }
                 if (bigMap) {
+                    if (mapPressed && !mapDragging && std::hypot(e.x - mapPressX, e.y - mapPressY) > 5) {
+                        mapDragging = true;  // the map follows the cursor from where it was pressed
+                        ponderosa::panCamera(mapCam, bigLayout(), bigBox, e.x - mapPressX, e.y - mapPressY);
+                    } else if (mapDragging) {
+                        ponderosa::panCamera(mapCam, bigLayout(), bigBox, e.x - mouseX, e.y - mouseY);
+                    }
                     mouseX = e.x;
                     mouseY = e.y;
                     break;

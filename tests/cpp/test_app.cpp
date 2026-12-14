@@ -505,7 +505,7 @@ static void testBigMap() {
     // A 4 km x 2 km city, fitted whole into an 800 x 600 window below the title and above the name line.
     const ponderosa::WorldBox box{500000, 4500000, 4000, 2000};
     const ponderosa::MapView v = ponderosa::bigMapView(800, 600, box);
-    CHECK(v.x >= 0 && v.y >= 40 && v.x + v.w <= 800 && v.y + v.h <= 520);
+    CHECK(v.x >= 0 && v.y >= 36 && v.x + v.w <= 800 && v.y + v.h <= 564);
     CHECK(std::fabs(v.w / v.h - 2.0f) < 1e-3f);  // the shape of the city is kept
     // A click converts to the world position under it, and back.
     const std::vector<ponderosa::MapPlace> places = {{"Library", 501000, 4499000}, {"Park", 503500, 4501500}};
@@ -524,6 +524,88 @@ static void testBigMap() {
     // A small window still gives a map, not nothing.
     const ponderosa::MapView tiny = ponderosa::bigMapView(60, 90, box);
     CHECK(tiny.w > 0 && tiny.h > 0);
+    // The map uses most of a tall window, not two fifths of it (a tall city: 5 km wide, 9 km high, in 1100 x 700).
+    const ponderosa::WorldBox tall{500000, 4500000, 5000, 9000};
+    const ponderosa::MapView tv = ponderosa::bigMapView(1100, 700, tall);
+    CHECK(tv.h >= 0.88f * 700);
+}
+
+static void testBigMapCamera() {
+    const ponderosa::WorldBox box{500000, 4500000, 5000, 9000};
+    const ponderosa::BigMapLayout lay = ponderosa::bigMapLayout(1100, 700, 32);
+    CHECK(lay.legend && lay.legendX >= lay.x + lay.w && lay.legendX + lay.legendW <= 1100);  // list beside the map, clear of it
+    CHECK(!ponderosa::bigMapLayout(400, 700, 32).legend);  // too narrow for both
+    ponderosa::BigMapCamera cam{1, box.west + box.spanEast / 2, box.north - box.spanNorth / 2};
+    ponderosa::MapView v = ponderosa::cameraView(cam, lay, box);
+    CHECK(std::fabs(v.w - box.spanEast * v.scale) < 0.01 && std::fabs(v.h - box.spanNorth * v.scale) < 0.01);  // the whole city
+    CHECK(v.x >= lay.x - 0.01f && v.y >= lay.y - 0.01f && v.x + v.w <= lay.x + lay.w + 0.01f && v.y + v.h <= lay.y + lay.h + 0.01f);
+    // Zooming at the cursor keeps the world point under it where it was (a round trip of the transform).
+    const float px = v.x + v.w * 0.3f, py = v.y + v.h * 0.35f;
+    const double east = v.toEast(px), north = v.toNorth(py);
+    ponderosa::zoomCameraAt(cam, lay, box, px, py, 4);
+    CHECK(std::fabs(cam.zoom - 4) < 1e-9);
+    v = ponderosa::cameraView(cam, lay, box);
+    CHECK(std::fabs(v.toX(east) - px) < 0.05f && std::fabs(v.toY(north) - py) < 0.05f);
+    // Zoomed, the map still fills the area (no black beyond the city), and zoom has limits.
+    CHECK(std::fabs(v.w - lay.w) < 0.01f && std::fabs(v.h - lay.h) < 0.01f);
+    ponderosa::zoomCameraAt(cam, lay, box, px, py, 1e6);
+    CHECK(cam.zoom == ponderosa::kMaxMapZoom);
+    ponderosa::zoomCameraAt(cam, lay, box, px, py, 1e-9);
+    CHECK(cam.zoom == 1);
+    // Dragging moves the map with the cursor, and cannot leave the city.
+    ponderosa::zoomCameraAt(cam, lay, box, lay.x + lay.w / 2, lay.y + lay.h / 2, 8);
+    v = ponderosa::cameraView(cam, lay, box);
+    const double e0 = v.toEast(300), n0 = v.toNorth(300);
+    ponderosa::panCamera(cam, lay, box, 25, -10);
+    v = ponderosa::cameraView(cam, lay, box);
+    CHECK(std::fabs(v.toX(e0) - 325) < 0.05f && std::fabs(v.toY(n0) - 290) < 0.05f);
+    ponderosa::panCamera(cam, lay, box, 1e7f, 1e7f);
+    v = ponderosa::cameraView(cam, lay, box);
+    CHECK(std::fabs(v.x - lay.x) < 0.01f && std::fabs(v.y - lay.y) < 0.01f && std::fabs(v.west - box.west) < 0.01);  // stopped at the edge
+    // A click on the zoomed map converts to the world point under it.
+    const ponderosa::MapTarget t = ponderosa::mapClick(v, {}, 400, 300);
+    CHECK(t.ok && std::fabs(v.toX(t.east) - 400) < 0.05f && std::fabs(v.toY(t.north) - 300) < 0.05f);
+}
+
+static void testLabelLayout() {
+    // Eleven pins piled within a few pixels, as downtown is on the whole-city map: no label covers another or any pin.
+    std::vector<ponderosa::LabelPin> pins;
+    for (int i = 0; i < 11; ++i) pins.push_back({400.0f + static_cast<float>(i % 4) * 3, 300.0f + static_cast<float>(i / 4) * 2, i >= 9 ? 26.0f : 14.0f, 12});
+    const std::vector<ponderosa::LabelSpot> spots = ponderosa::layoutLabels(pins, 0, 0, 800, 600, 8);
+    CHECK(spots.size() == pins.size());
+    for (size_t i = 0; i < pins.size(); ++i) {
+        CHECK(spots[i].x >= 0 && spots[i].y >= 0 && spots[i].x + pins[i].w <= 800 && spots[i].y + pins[i].h <= 600);
+        for (size_t j = 0; j < pins.size(); ++j) {
+            CHECK(!ponderosa::boxesOverlap(spots[i].x, spots[i].y, pins[i].w, pins[i].h, pins[j].x - 8, pins[j].y - 8, 16, 16));
+            if (j > i) CHECK(!ponderosa::boxesOverlap(spots[i].x, spots[i].y, pins[i].w, pins[i].h, spots[j].x, spots[j].y, pins[j].w, pins[j].h));
+        }
+    }
+    // A lone pin keeps its label right beside it, with no line.
+    const std::vector<ponderosa::LabelSpot> alone = ponderosa::layoutLabels({{400, 300, 14, 12}}, 0, 0, 800, 600, 8);
+    CHECK(!alone[0].leader && std::fabs(alone[0].x - 400) < 30 && std::fabs(alone[0].y - 300) < 30);
+    // At the window's edge the label stays inside it.
+    const std::vector<ponderosa::LabelSpot> edge = ponderosa::layoutLabels({{796, 4, 14, 12}}, 0, 0, 800, 600, 8);
+    CHECK(edge[0].x >= 0 && edge[0].y >= 0 && edge[0].x + 14 <= 800 && edge[0].y + 12 <= 600);
+}
+
+static void testMouseScaleAndLegend() {
+    CHECK(std::fabs(ponderosa::mouseScaleFor(2880, 1920) - 1.5f) < 1e-6f);  // a 150% display
+    CHECK(ponderosa::mouseScaleFor(1100, 1100) == 1.0f);
+    CHECK(ponderosa::mouseScaleFor(0, 1100) == 1.0f && ponderosa::mouseScaleFor(1100, 0) == 1.0f);
+    // A click at window point (400, 300) on that display is pixel (600, 450): it must hit the pin drawn at (600, 450).
+    const ponderosa::MapView v{0, 0, 1000, 1000, 0, 1000, 1.0f};
+    const std::vector<ponderosa::MapPlace> places = {{"Pin", 600, 550}};
+    const float s = ponderosa::mouseScaleFor(2880, 1920);
+    CHECK(ponderosa::placeAt(v, places, 400 * s, 300 * s) == 0 && ponderosa::placeAt(v, places, 400, 300) == -1);
+    // Rows of the list beside the map: hit by position, none outside it or past the last name.
+    const ponderosa::BigMapLayout lay = ponderosa::bigMapLayout(1100, 700, 20);
+    CHECK(ponderosa::legendRowAt(lay, 5, lay.legendX + 5, lay.legendY + 8 + lay.legendGap * 2.5f) == 2);
+    CHECK(ponderosa::legendRowAt(lay, 5, lay.legendX + 5, lay.legendY + 8 + lay.legendGap * 5.5f) == -1);
+    CHECK(ponderosa::legendRowAt(lay, 5, lay.legendX - 5, lay.legendY + 20) == -1);
+    // The status line counts unreadable tiles apart from loading ones.
+    CHECK(ponderosa::hudText({true, 40, 700, 120, 90, 58, 11, 0, 0.5f, 1}).find("tiles   11 1 unreadable") != std::string::npos);
+    CHECK(ponderosa::hudText({true, 40, 700, 120, 90, 58, 11, 0, 0.5f, 1}).find("loading") == std::string::npos);
+    CHECK(ponderosa::hudText({true, 40, 700, 120, 90, 58, 11, 2, 0.5f, 1}).find("+2 loading") != std::string::npos);
 }
 
 static void testUndoWindow() {
@@ -593,6 +675,9 @@ void testPlacesWalk() {
 
 int main() {
     testBigMap();
+    testBigMapCamera();
+    testLabelLayout();
+    testMouseScaleAndLegend();
     testUndoWindow();
     testStreaming();
     testLandmarks();
