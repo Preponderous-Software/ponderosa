@@ -281,7 +281,8 @@ int main(int argc, char** argv) {
     if (flying) walker.eyeY = stream.groundAt(walker.x, walker.z) + a.altitude;
     auto toggleFlight = [&] {
         if (flying && !stream.walkable(walker.x, walker.z)) {
-            say("No streets here to land on");  // past the city limits, or tiles still loading
+            // Over a tile that has not loaded yet, there may well be streets in a moment.
+            say(stream.overTile(walker.x, walker.z) ? "The streets here are still loading. Try F again in a moment" : "No streets here to land on");
             return;
         }
         flying = !flying;
