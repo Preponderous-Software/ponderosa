@@ -15,5 +15,7 @@
 
    `package_zip.py` packages only what `manifest.txt` lists and refuses the folder if a tile is missing or does not
    match its size and hash, so rebuild the missing tiles rather than working around it.
+   It also adds `data/landmarks.csv` as `tiles/landmarks.csv`, the places the start screen offers; edit that file in the
+   repository, not in the tiles folder.
    The README links to `releases/latest/download/ponderosa-fort-collins-windows.zip`, so keep that name.
 4. Add notes with `gh release edit 0.1.0 --notes-file ... --latest`.

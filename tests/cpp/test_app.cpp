@@ -6,6 +6,9 @@
 #include <cstdio>
 #include <string>
 
+#include <fstream>
+#include <sstream>
+#include "landmarks.h"
 #include "ponderosa.h"
 #include "settings.h"
 #include "streaming.h"
@@ -32,6 +35,33 @@ static std::vector<TileKey> grid(int across) {
 }
 
 static bool has(const std::vector<TileKey>& v, TileKey k) { return std::find(v.begin(), v.end(), k) != v.end(); }
+
+static void testLandmarks() {
+    // The projection agrees with the map's own start point (40.5877, -105.0761 is UTM 13N 493560, 4492992).
+    double e = 0, n = 0;
+    ponderosa::utmForward(40.58770, -105.07610, 13, e, n);
+    CHECK(std::fabs(e - 493560.2) < 1.0 && std::fabs(n - 4492992.3) < 1.0);
+    ponderosa::utmForward(0, -105, 13, e, n);  // on the zone's central meridian and the equator
+    CHECK(std::fabs(e - 500000) < 1e-6 && std::fabs(n) < 1e-6);
+    CHECK(ponderosa::utmZoneOfEpsg(32613) == 13 && ponderosa::utmZoneOfEpsg(4326) == 0 && ponderosa::utmZoneOfEpsg(32661) == 0);
+    const auto got = ponderosa::landmarksFromCsv(
+        "# comment\nname,lat,lon,kind,source\n\nLibrary Park,40.58482,-105.07315,park,OpenStreetMap\r\n"
+        "No Kind,40.5,-105.0\nBad Lat,north,-105,park,x\nOff Earth,95,-105,park,x\n,40.5,-105,park,x\nLast,40.59,-105.08,museum,a,b\n", 13);
+    CHECK(got.size() == 2 && got[0].name == "Library Park" && got[0].kind == "park" && got[0].source == "OpenStreetMap");
+    CHECK(got.size() == 2 && got[1].name == "Last" && got[1].source == "a,b" && got[0].east > 493000 && got[0].east < 494500 && got[0].north > 4492000);
+    CHECK(ponderosa::landmarksFromCsv("", 13).empty());
+    // The file the repository ships: every row is read, each one a public place with a kind, and all inside the tiled
+    // area (UTM 13N 486000..502000 east, 4479500..4499000 north).
+    std::ifstream in(std::string(PONDEROSA_SOURCE_DIR) + "/data/landmarks.csv");
+    std::ostringstream text;
+    text << in.rdbuf();
+    const auto shipped = ponderosa::landmarksFromCsv(text.str(), 13);
+    CHECK(shipped.size() >= 10 && shipped.size() <= 20);
+    for (const auto& m : shipped) {
+        CHECK(!m.kind.empty() && m.source == "OpenStreetMap");
+        CHECK(m.east > 486000 && m.east < 502000 && m.north > 4479500 && m.north < 4499000);
+    }
+}
 
 static void testStreaming() {
     CHECK(ponderosa::tileDistance({0, 0}, 250, 250, 500) == 0);
@@ -349,6 +379,7 @@ static void testFiles() {
 
 int main() {
     testStreaming();
+    testLandmarks();
     testWalking();
     testFiles();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);

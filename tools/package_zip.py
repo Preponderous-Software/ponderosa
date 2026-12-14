@@ -1,6 +1,7 @@
 """Assembles the download: python tools/package_zip.py path/to/ponderosa.exe build/tiles out.zip
 
-It packages exactly what the tiles' manifest lists (the manifest, the overview and every tile), and refuses a
+It packages exactly what the tiles' manifest lists (the manifest, the overview and every tile) plus the landmarks
+file, data/landmarks.csv, which the viewer reads from the tiles folder, and refuses a
 folder whose tiles are missing or do not match the manifest's sizes and hashes, so a partial build never ships.
 """
 
@@ -68,6 +69,7 @@ def main(argv: list[str]) -> int:
         add(z, ROOT / "NOTICE.md", "NOTICE.txt")
         for name in names:
             add(z, tiles / name, f"tiles/{name}")
+        add(z, ROOT / "data" / "landmarks.csv", "tiles/landmarks.csv")
     part.replace(out)
     print(f"{out}: {out.stat().st_size} bytes")
     return 0
