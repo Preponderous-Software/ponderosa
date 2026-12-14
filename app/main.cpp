@@ -328,8 +328,8 @@ int main(int argc, char** argv) {
             const double east = manifest.startEast + static_cast<double>(b.east), north = manifest.startNorth + static_cast<double>(b.north);
             // Named for the street it is on, when the tiles carry names, so the list says where each one is.
             const int street = manifest.streets.streetAt(east, north, 60);
-            const std::string near = street >= 0 ? " near " + manifest.streets.names[static_cast<size_t>(street)] : "";
-            rows.push_back({"Bookmark " + std::to_string(b.number) + near, east, north, 0, false, b.number, b.yaw});
+            const std::string onStreet = street >= 0 ? " near " + manifest.streets.names[static_cast<size_t>(street)] : "";
+            rows.push_back({"Bookmark " + std::to_string(b.number) + onStreet, east, north, 0, false, b.number, b.yaw});
         }
     };
     bookmarkRows();
