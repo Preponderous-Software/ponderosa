@@ -24,6 +24,7 @@
 #include "settings.h"
 #include "start_map.h"
 #include "street_index.h"
+#include "load_pacer.h"
 #include "tile_reader.h"
 #include "tile_stream.h"
 #include "streaming.h"
@@ -69,6 +70,7 @@ constexpr const char* kUsage =
     "  --pass-east M --pass-north M  move in a straight line; fails if no tile unloaded\n"
     "  --bench N          time N frames turning once round and print frame stats (mean, p50, p95, max, draw calls, loads)\n"
     "  --bench-walk       walk ahead during --bench, streaming tiles as a walk does\n"
+    "  --bench-unpaced    with --bench-walk, load a tile every frame it can (the old behaviour), to compare with the paced default\n"
     "  --sync-tiles       read tiles on the frame thread, as before (to compare with --bench-walk)\n"
     "  --cascades N       shadow cascades, 0 to 4 (default 4; 0 turns shadows off, for timing the rest)\n"
     "  --minimap          draw the corner minimap in a screenshot\n"
@@ -89,7 +91,7 @@ struct Args {
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = 40, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
     int width = 1280, height = 720, bench = 0, startPick = 0, cascades = 4;
-    bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false, startScreen = false, minimap = false, places = false, guided = false, benchWalk = false, syncTiles = false;  // startGiven: a flag chose where to start
+    bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false, startScreen = false, minimap = false, places = false, guided = false, benchWalk = false, syncTiles = false, benchUnpaced = false;  // startGiven: a flag chose where to start
 };
 
 bool parse(int argc, char** argv, Args& a) {
@@ -99,7 +101,7 @@ bool parse(int argc, char** argv, Args& a) {
             std::fputs(kUsage, stdout);
             std::exit(0);
         }
-        const bool flag = k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--start-screen" || k == "--minimap" || k == "--places" || k == "--guided" || k == "--bench-walk" || k == "--sync-tiles";
+        const bool flag = k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--start-screen" || k == "--minimap" || k == "--places" || k == "--guided" || k == "--bench-walk" || k == "--sync-tiles" || k == "--bench-unpaced";
         if (!flag && k.rfind("--", 0) == 0 && i + 1 >= argc) {
             std::fprintf(stderr, "ponderosa: %s needs a value (--help lists the options)\n", k.c_str());
             return false;
@@ -139,6 +141,7 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--height") a.height = std::atoi(val());
         else if (k == "--cascades") a.cascades = std::clamp(std::atoi(val()), 0, 4);
         else if (k == "--bench-walk") a.benchWalk = true;
+        else if (k == "--bench-unpaced") a.benchUnpaced = true;
         else if (k == "--sync-tiles") a.syncTiles = true;
         else if (k == "--bench") a.bench = std::atoi(val());
         else if (k == "--headless") a.headless = true;
@@ -884,13 +887,23 @@ int main(int argc, char** argv) {
             // Each frame does what the window's loop does: move, stream one tile at most, build the frame.
             blockingReads = a.syncTiles || !a.benchWalk;
             std::vector<double> frame, update, cpu;
+            ponderosa::LoadPacer benchPacer;  // the walk bench spaces its loads as the window does, at a nominal 60 fps
+            double benchLoaded = stream.readMs() + stream.uploadMs();
             double draws = 0, instances = 0, shadow = 0, opaque = 0;
             const auto t0 = Clock::now();
             for (int i = 0; ok && i < a.bench; ++i) {
                 const auto f0 = Clock::now();
                 walker.look(360.0f / static_cast<float>(a.bench), 0);
                 if (a.benchWalk) stepWalker(1, 0, a.run, 0.2f);  // a long stride a frame, so a short run crosses several tiles
-                ok = stream.update(walker.x, walker.z, 1);
+                benchPacer.tick(1.0f / 60.0f);
+                const int loadsThen = stream.loads();
+                const bool missingNow = stream.overTile(walker.x, walker.z) && !stream.walkable(walker.x, walker.z);
+                ok = stream.update(walker.x, walker.z, a.syncTiles || !a.benchWalk || a.benchUnpaced || benchPacer.due(missingNow) ? 1 : 0);
+                if (stream.loads() != loadsThen) {
+                    const double total = stream.readMs() + stream.uploadMs();
+                    benchPacer.loaded(total - benchLoaded);
+                    benchLoaded = total;
+                }
                 update.push_back(ms(f0));
                 ok = ok && draw();
                 StrataFrameStats fs{};
@@ -1037,7 +1050,8 @@ int main(int argc, char** argv) {
     bool held[256] = {};
     int shots = 0;
     auto last = Clock::now();
-    float sinceLoad = 0;
+    ponderosa::LoadPacer pacer;
+    double loadedMs = 0;  // what the stream has spent loading so far
     // SDL reports the mouse in window points and the screen is drawn in pixels: they differ on a scaled display.
     float mouseScale = 1;
     if (!a.headless) {
@@ -1552,19 +1566,23 @@ int main(int argc, char** argv) {
         if (held[kLeftBracket]) light.time_of_day -= dt * 0.05f;
         if (held[kRightBracket]) light.time_of_day += dt * 0.05f;
         light.time_of_day -= std::floor(light.time_of_day);
-        sinceLoad += dt;
+        pacer.tick(dt);
         const int loadsBefore = stream.loads();
         const bool missing = stream.overTile(walker.x, walker.z) && !stream.walkable(walker.x, walker.z);
         // A scripted run checks what the loop does, not how it looks: no frame is drawn, but the start screen's layout is
         // planned, which is what its clicks are read against.
         if (scripted) {
-            if (!stream.update(walker.x, walker.z, ponderosa::loadDue(sinceLoad, missing) ? 1 : 0)) running = false, failed = true;
+            if (!stream.update(walker.x, walker.z, pacer.due(missing) ? 1 : 0)) running = false, failed = true;
             if (startScreen) planStart();
-        } else if (!stream.update(walker.x, walker.z, ponderosa::loadDue(sinceLoad, missing) ? 1 : 0) || !draw() ||
+        } else if (!stream.update(walker.x, walker.z, pacer.due(missing) ? 1 : 0) || !draw() ||
                    !check(strata_present(engine), "present")) {
             running = false, failed = true;
         }
-        if (stream.loads() != loadsBefore) sinceLoad = 0;
+        if (stream.loads() != loadsBefore) {
+            const double total = stream.readMs() + stream.uploadMs();
+            pacer.loaded(total - loadedMs);
+            loadedMs = total;
+        }
         ++frame;
         if (scripted && nextStep >= steps.size()) running = false;
     }

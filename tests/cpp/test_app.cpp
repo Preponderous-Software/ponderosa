@@ -10,6 +10,7 @@
 
 #include <fstream>
 #include <sstream>
+#include "load_pacer.h"
 #include "big_map.h"
 #include "landmarks.h"
 #include "places_walk.h"
@@ -408,6 +409,22 @@ static void testWalking() {
             CHECK(4 * held.size() <= 240);  // four meshes a tile, under Strata's 256
         }
         CHECK(peak > 8 && far <= config.unloadRadius + 80);
+        {
+            ponderosa::LoadPacer p;
+            CHECK(p.due(false));  // the first load is not held back
+            p.loaded(5);
+            CHECK(!p.due(false) && p.due(true));  // rests after a load, unless there is no ground
+            p.tick(0.1f);
+            CHECK(!p.due(false));
+            p.tick(0.03f);
+            CHECK(p.due(false));
+            p.loaded(80);  // a heavy tile rests longer
+            CHECK(p.gap() > ponderosa::LoadPacer::kBaseGap + 0.1f);
+            p.tick(0.12f);
+            CHECK(!p.due(false));
+            CHECK(ponderosa::LoadPacer::gapAfter(1e6) == ponderosa::LoadPacer::kMaxGap);
+            CHECK(ponderosa::LoadPacer::gapAfter(-3) == ponderosa::LoadPacer::kBaseGap);
+        }
         CHECK(ponderosa::loadDue(0.2f, false) && !ponderosa::loadDue(0.01f, false) && ponderosa::loadDue(0.01f, true));
         float nearPlane, farPlane;
         ponderosa::clipPlanes(1.65f, nearPlane, farPlane);
