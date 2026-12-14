@@ -31,7 +31,7 @@ double ms(Clock::time_point from) { return std::chrono::duration<double, std::mi
 constexpr int kA = 4, kD = 7, kE = 8, kF = 9, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kRightCtrl = 228, kMinus = 45, kEquals = 46, k9 = 38, k0 = 39, kComma = 54, kPeriod = 55, kTab = 43, kPageUp = 75, kPageDown = 78, kH = 11, kI = 12, kR = 21, kZ = 29, kBackspace = 42, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48,
               kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
-constexpr int kM = 16, kEnter = 40, kKeypadEnter = 88, k1 = 30;
+constexpr int kB = 5, kDelete = 76, kM = 16, kEnter = 40, kKeypadEnter = 88, k1 = 30;
 constexpr float kGlyph = 16, kLineGap = 22;  // HUD text, in pixels
 
 constexpr const char* kUsage =
@@ -297,6 +297,8 @@ int main(int argc, char** argv) {
         double east, north;
         int number;  // the key that picks it, or 0
         bool here;   // Continue: the player is already standing there
+        int bookmark = 0;  // the number of a bookmark row, or 0
+        float yaw = 0;     // the way a bookmark faces
     };
     std::vector<StartRow> rows;
     const bool hereKnown = a.headless ? a.startScreen && (a.east != 0 || a.north != 0) : saved.hasSpot;
@@ -313,6 +315,14 @@ int main(int argc, char** argv) {
         const int number = static_cast<int>(rows.size() - firstLandmark) + 1;
         rows.push_back({m.name, m.east, m.north, number <= 9 ? number : 0, false});
     }
+    const size_t landmarkEnd = rows.size();
+    std::vector<ponderosa::Bookmark> bookmarks = a.headless ? std::vector<ponderosa::Bookmark>{} : saved.bookmarks;
+    // The bookmarks come after the landmarks, and are cut again whenever one is saved or deleted.
+    auto bookmarkRows = [&]() {
+        rows.resize(landmarkEnd);
+        for (const auto& b : bookmarks) rows.push_back({"Bookmark " + std::to_string(b.number), manifest.startEast + static_cast<double>(b.east), manifest.startNorth + static_cast<double>(b.north), 0, false, b.number, b.yaw});
+    };
+    bookmarkRows();
     bool startScreen = (a.headless ? a.startScreen : !a.startGiven) && !overview.empty() && ok;
     int picked = std::clamp(a.startPick, 0, static_cast<int>(rows.size()) - 1);
     float mouseX = -1, mouseY = -1;
@@ -335,7 +345,7 @@ int main(int argc, char** argv) {
         const int fit = startPlan.listRows(), count = static_cast<int>(rows.size());
         return std::clamp(picked - fit / 2, 0, std::max(0, count - fit));  // keeps the chosen row in view
     };
-    auto startAt = [&](double east, double north, const std::string& what) {
+    auto startAt = [&](double east, double north, const std::string& what, float yaw) {
         if (!hasTileAt(east, north)) {
             say("There is no map there");
             return;
@@ -344,7 +354,7 @@ int main(int argc, char** argv) {
         walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - north);
         stream.update(walker.x, walker.z, 1000);
         for (float r = 0; r < 60 && stream.solids().inside(walker.x, walker.z); r += 1.0f) walker.x += 1.0f;
-        walker.yawDeg = startYaw;
+        walker.yawDeg = yaw;
         walker.pitchDeg = startPitch;
         walker.eyeY = stream.groundAt(walker.x, walker.z) + ponderosa::kEyeHeight;
         walker.hop = walker.hopSpeed = 0;
@@ -358,7 +368,7 @@ int main(int argc, char** argv) {
             startScreen = false;
             say("Continuing where you left off");
         } else {
-            startAt(r.east, r.north, "Starting at " + r.label);
+            startAt(r.east, r.north, "Starting at " + r.label, r.bookmark ? r.yaw : startYaw);
         }
     };
     auto fitText = [&](const std::string& text, int chars) {
@@ -375,7 +385,7 @@ int main(int argc, char** argv) {
             return false;
         shapes.clear();
         auto box = [&](float cx, float cy, float half, const float c[4]) { shapes.push_back({cx - half, cy - half, 2 * half, 2 * half, {c[0], c[1], c[2], c[3]}}); };
-        const float pin[4] = {0.9f, 0.55f, 0.1f, 1}, ring[4] = {0.02f, 0.02f, 0.02f, 1}, hot[4] = {1, 0.95f, 0.4f, 1}, red[4] = {1, 0.1f, 0.1f, 1};
+        const float pin[4] = {0.9f, 0.55f, 0.1f, 1}, ring[4] = {0.02f, 0.02f, 0.02f, 1}, hot[4] = {1, 0.95f, 0.4f, 1}, red[4] = {1, 0.1f, 0.1f, 1}, cyan[4] = {0.3f, 0.85f, 1, 1};
         const auto& map = L.map;
         // Landmarks first, so the marker for where the player was lies over them.
         for (size_t i = 0; i < rows.size(); ++i) {
@@ -383,7 +393,7 @@ int main(int argc, char** argv) {
             const bool chosen = static_cast<int>(i) == picked;
             const float px = map.toX(rows[i].east), py = map.toY(rows[i].north), half = chosen ? 6.0f : (i < firstLandmark ? 5.0f : 4.0f);
             box(px, py, half + 2, ring);
-            box(px, py, half, chosen ? hot : i < firstLandmark ? white : pin);
+            box(px, py, half, chosen ? hot : i < firstLandmark ? white : rows[i].bookmark ? cyan : pin);
         }
         if (hereKnown) {
             const float px = map.toX(hereEast), py = map.toY(hereNorth);
@@ -422,7 +432,7 @@ int main(int argc, char** argv) {
         keep.push_back("you were here");
         if (hereKnown) labels.push_back({map.toX(hereEast) + 16, map.toY(hereNorth) - 10, 8, STRATA_TEXT_SHADOW, {1, 0.6f, 0.6f, 1}, keep.back().c_str()});
         // The longest hint that fits at the smallest text size.
-        std::string hint = overMap ? "Click to start here" : "Enter go   Up/Down choose   S Old Town   1-9 pick   click the map   Esc quit";
+        std::string hint = overMap ? "Click to start here" : rows[static_cast<size_t>(picked)].bookmark ? "Enter go   Up/Down choose   Delete removes this bookmark   Esc quit" : "Enter go   Up/Down choose   S Old Town   1-9 pick   click the map   Esc quit";
         if (!overMap && static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = "Enter go   S Old Town   click the map   Esc quit";
         if (!overMap && static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = "Enter go   click map   Esc quit";
         const float fg = std::min(L.footerGlyph, std::max(8.0f, std::floor((static_cast<float>(w) - 20) / static_cast<float>(hint.size()) / 4) * 4));
@@ -614,6 +624,19 @@ int main(int argc, char** argv) {
     };
     auto holdMouse = [&](bool hold) { mouseHeld = check(strata_set_relative_mouse_mode(engine, hold ? 1 : 0), "mouse look") && hold; };
     holdMouse(!startScreen);
+    // Everything kept between runs, as it stands: the view, where the player is, and the bookmarks.
+    auto currentSettings = [&]() {
+        ponderosa::Settings now{flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, minimap};
+        now.hasSpot = true;
+        now.spotEast = static_cast<float>(origin.ix * static_cast<double>(manifest.tileSize) + walker.x - manifest.startEast);
+        now.spotNorth = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z - manifest.startNorth);
+        now.spotYaw = walker.yawDeg;
+        now.spotPitch = walker.pitchDeg;
+        now.spotFlying = flying;
+        now.spotAltitude = std::max(1.0f, walker.eyeY - stream.groundAt(walker.x, walker.z));
+        now.bookmarks = bookmarks;
+        return now;
+    };
     ponderosa::Settings beforeReset;
     float undoLeft = 0;  // seconds a second Backspace still undoes the first
     struct Spot { float x, z, yaw, pitch, eyeY; bool flying; } beforeStart{};
@@ -639,7 +662,19 @@ int main(int argc, char** argv) {
                     else if (e.scancode == kS && !e.repeat) startRow(static_cast<int>(firstLandmark) - 1);
                     else if (e.scancode >= k1 && e.scancode < k1 + 9 && !e.repeat) {
                         const int row = static_cast<int>(firstLandmark) + (e.scancode - k1);
-                        if (row < count) startRow(row);
+                        if (row < static_cast<int>(landmarkEnd)) startRow(row);  // the digits pick landmarks only
+                    } else if (e.scancode == kDelete && !e.repeat) {
+                        const StartRow& r = rows[static_cast<size_t>(picked)];
+                        if (r.bookmark) {
+                            const int gone = r.bookmark;
+                            bookmarks.erase(std::remove_if(bookmarks.begin(), bookmarks.end(), [gone](const ponderosa::Bookmark& b) { return b.number == gone; }), bookmarks.end());
+                            bookmarkRows();
+                            picked = std::min(picked, static_cast<int>(rows.size()) - 1);
+                            saveSettings(currentSettings());
+                            say("Deleted Bookmark " + std::to_string(gone));
+                        } else {
+                            say("Only a bookmark can be deleted");
+                        }
                     }
                     if (!startScreen) holdMouse(true);
                     break;
@@ -713,6 +748,18 @@ int main(int argc, char** argv) {
                     const ponderosa::TimePreset preset = ponderosa::timePreset(e.scancode - k1 + 1);
                     light.time_of_day = preset.fraction;
                     say(std::string(preset.name) + ": [ ] change the time");
+                } else if (e.scancode == kB) {
+                    const int number = ponderosa::freeBookmarkNumber(bookmarks);
+                    if (!number) {
+                        say("Bookmarks are full: Delete removes one on the start screen");
+                    } else {
+                        const ponderosa::Settings now = currentSettings();
+                        bookmarks.push_back({number, now.spotEast, now.spotNorth, now.spotYaw});
+                        std::sort(bookmarks.begin(), bookmarks.end(), [](const ponderosa::Bookmark& x, const ponderosa::Bookmark& y) { return x.number < y.number; });
+                        bookmarkRows();
+                        saveSettings(currentSettings());
+                        say("Saved as Bookmark " + std::to_string(number) + ": it is on the start screen");
+                    }
                 } else if (e.scancode == kM) {
                     minimap = !minimap;
                     say(minimap ? "Minimap on: M hides it" : "Minimap hidden: M brings it back");
@@ -740,7 +787,7 @@ int main(int argc, char** argv) {
                     if (e.button != 1) break;
                     const ponderosa::StartLayout& L = startPlan;
                     if (L.map.contains(e.x, e.y)) {
-                        startAt(L.map.toEast(e.x), L.map.toNorth(e.y), "Starting where you clicked");
+                        startAt(L.map.toEast(e.x), L.map.toNorth(e.y), "Starting where you clicked", startYaw);
                     } else if (e.x >= L.listX && e.x < L.listX + L.listW) {
                         const int first = firstShown(), row = first + static_cast<int>(std::floor((e.y - L.listY + 2) / L.gap));
                         if (e.y >= L.listY - 2 && row >= first && row < static_cast<int>(rows.size())) startRow(row);
@@ -818,15 +865,7 @@ int main(int argc, char** argv) {
             running = false;
         if (stream.loads() != loadsBefore) sinceLoad = 0;
     }
-    ponderosa::Settings ending{flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, minimap};
-    ending.hasSpot = true;
-    ending.spotEast = static_cast<float>(origin.ix * static_cast<double>(manifest.tileSize) + walker.x - manifest.startEast);
-    ending.spotNorth = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z - manifest.startNorth);
-    ending.spotYaw = walker.yawDeg;
-    ending.spotPitch = walker.pitchDeg;
-    ending.spotFlying = flying;
-    ending.spotAltitude = std::max(1.0f, walker.eyeY - stream.groundAt(walker.x, walker.z));
-    saveSettings(ending);
+    saveSettings(currentSettings());
     strata_destroy(engine);
     return 0;
 }

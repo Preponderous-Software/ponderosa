@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace ponderosa {
 
@@ -41,11 +42,27 @@ constexpr const char* kHelpText =
     "E Q Ctrl   fly up / down\n"
     "1-4 [ ]    time of day\n"
     "R          to start (again: undo)\n"
-    "P M        screenshot / minimap\n"
+    "P M B      shot / map / bookmark\n"
     "Tab        status panel on / off\n"
     "Backspace  reset (again to undo)\n"
     "H          hide this help\n"
     "Esc        free mouse (2x: quit)";
+
+// A spot the player saved with B: metres east and north of the map's start point (as the last spot is), and the way
+// they faced. The number is its name ("Bookmark 3") and its place in the file.
+struct Bookmark {
+    int number = 0;
+    float east = 0, north = 0, yaw = 0;
+};
+constexpr int kMaxBookmarks = 20;
+
+// The lowest number from 1 to kMaxBookmarks not yet taken, or 0 when all are.
+inline int freeBookmarkNumber(const std::vector<Bookmark>& marks) {
+    for (int n = 1; n <= kMaxBookmarks; ++n) {
+        if (std::none_of(marks.begin(), marks.end(), [n](const Bookmark& b) { return b.number == n; })) return n;
+    }
+    return 0;
+}
 
 // What is kept from one run to the next.
 struct Settings {
@@ -55,9 +72,21 @@ struct Settings {
     // file that has none, and then the viewer starts where it always did.
     bool hasSpot = false, spotFlying = false;
     float spotEast = 0, spotNorth = 0, spotYaw = 40, spotPitch = 0, spotAltitude = 60;
+    std::vector<Bookmark> bookmarks = {};  // in number order
 };
 
 constexpr float kMaxSpotOffset = 200000.0f;  // metres: far past any map, so a typo cannot overflow later sums
+
+// "mark3_east" and the like: the number and the part, or number 0 for any other name.
+inline int parseMarkName(const std::string& name, std::string& part) {
+    if (name.compare(0, 4, "mark") != 0) return 0;
+    size_t i = 4;
+    int n = 0;
+    while (i < name.size() && name[i] >= '0' && name[i] <= '9' && n <= kMaxBookmarks) n = n * 10 + (name[i++] - '0');
+    if (i == 4 || i >= name.size() || name[i] != '_' || n < 1 || n > kMaxBookmarks) return 0;
+    part = name.substr(i + 1);
+    return n;
+}
 
 // One "name value" a line. Anything unknown or unreadable keeps its default, and values are held to their ranges, so
 // a hand-edited or older file cannot leave the viewer in a bad state.
@@ -67,6 +96,8 @@ inline Settings parseSettings(const std::string& text) {
     std::string name;
     float value;
     bool haveEast = false, haveNorth = false;
+    struct Mark { bool east = false, north = false; Bookmark b; };
+    Mark marks[kMaxBookmarks + 1];
     while (lines >> name) {
         if (!(lines >> value)) {
             lines.clear();
@@ -76,6 +107,15 @@ inline Settings parseSettings(const std::string& text) {
         if (!std::isfinite(value)) continue;
         if (name == "last_east") { s.spotEast = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); haveEast = true; continue; }
         if (name == "last_north") { s.spotNorth = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); haveNorth = true; continue; }
+        std::string part;
+        if (const int n = parseMarkName(name, part)) {  // bookmarks: held like the last spot, and whole or not at all
+            Mark& m = marks[n];
+            m.b.number = n;
+            if (part == "east") { m.b.east = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); m.east = true; }
+            else if (part == "north") { m.b.north = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); m.north = true; }
+            else if (part == "yaw") m.b.yaw = std::fmod(value, 360.0f);
+            continue;
+        }
         if (name == "fly_speed") s.flySpeed = std::clamp(value, kMinFlySpeed, kMaxFlySpeed);
         else if (name == "walk_speed") s.walkSpeed = std::clamp(value, kMinWalkSpeed, kMaxWalkSpeed);
         else if (name == "view_radius") s.viewRadius = std::clamp(value, kMinViewRadius, kMaxViewRadius);
@@ -90,19 +130,31 @@ inline Settings parseSettings(const std::string& text) {
         else if (name == "last_altitude") s.spotAltitude = std::clamp(value, 1.0f, 400.0f);
     }
     s.hasSpot = haveEast && haveNorth;  // half a position is no position
+    for (const Mark& m : marks) {
+        if (m.east && m.north) s.bookmarks.push_back(m.b);
+    }
     return s;
 }
 
 inline std::string formatSettings(const Settings& s) {
     char text[400];
-    int n = std::snprintf(text, sizeof text, "fly_speed %.2f\nwalk_speed %.2f\nview_radius %.0f\nsensitivity %.3f\nfov %.0f\npanel %d\ninvert_look %d\nminimap %d\n",
-                          static_cast<double>(s.flySpeed), static_cast<double>(s.walkSpeed), static_cast<double>(s.viewRadius),
-                          static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0, s.minimap ? 1 : 0);
-    if (s.hasSpot)
-        std::snprintf(text + n, sizeof text - static_cast<size_t>(n), "last_east %.1f\nlast_north %.1f\nlast_yaw %.1f\nlast_pitch %.1f\nlast_flying %d\nlast_altitude %.0f\n",
+    std::snprintf(text, sizeof text, "fly_speed %.2f\nwalk_speed %.2f\nview_radius %.0f\nsensitivity %.3f\nfov %.0f\npanel %d\ninvert_look %d\nminimap %d\n",
+                  static_cast<double>(s.flySpeed), static_cast<double>(s.walkSpeed), static_cast<double>(s.viewRadius),
+                  static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0, s.minimap ? 1 : 0);
+    std::string out = text;
+    if (s.hasSpot) {
+        std::snprintf(text, sizeof text, "last_east %.1f\nlast_north %.1f\nlast_yaw %.1f\nlast_pitch %.1f\nlast_flying %d\nlast_altitude %.0f\n",
                       static_cast<double>(s.spotEast), static_cast<double>(s.spotNorth), static_cast<double>(s.spotYaw),
                       static_cast<double>(s.spotPitch), s.spotFlying ? 1 : 0, static_cast<double>(s.spotAltitude));
-    return text;
+        out += text;
+    }
+    for (const Bookmark& b : s.bookmarks) {
+        if (b.number < 1 || b.number > kMaxBookmarks) continue;
+        std::snprintf(text, sizeof text, "mark%d_east %.1f\nmark%d_north %.1f\nmark%d_yaw %.1f\n", b.number, static_cast<double>(b.east),
+                      b.number, static_cast<double>(b.north), b.number, static_cast<double>(b.yaw));
+        out += text;
+    }
+    return out;
 }
 
 // Seconds of movement a frame gets. Long enough to keep the speed honest at 4 frames a second, and short enough

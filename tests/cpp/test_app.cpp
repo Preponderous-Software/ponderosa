@@ -294,6 +294,28 @@ static void testWalking() {
             CHECK(!ponderosa::parseSettings("last_east 5\n").hasSpot && !ponderosa::parseSettings("last_east 5\nlast_north x\n").hasSpot);
             CHECK(ponderosa::parseSettings("last_east 1e30\nlast_north -1e30\nlast_pitch 400\n").spotEast == ponderosa::kMaxSpotOffset);
             CHECK(ponderosa::parseSettings("last_east 1\nlast_north 2\nlast_pitch 400\n").spotPitch == 89.0f);
+            // Bookmarks: kept in number order, whole or not at all, and absent from old files.
+            CHECK(ponderosa::parseSettings("fly_speed 30\nlast_east 1\nlast_north 2\n").bookmarks.empty() && back.bookmarks.empty());
+            CHECK(ponderosa::formatSettings(chosen).find("mark") == std::string::npos);
+            chosen.bookmarks = {{2, 10.5f, -20.5f, 90}, {7, -300, 400, 359.5f}};
+            const ponderosa::Settings marked = ponderosa::parseSettings(ponderosa::formatSettings(chosen));
+            CHECK(marked.bookmarks.size() == 2 && marked.bookmarks[0].number == 2 && marked.bookmarks[1].number == 7);
+            CHECK(std::fabs(marked.bookmarks[0].east - 10.5f) < 0.06f && std::fabs(marked.bookmarks[0].north + 20.5f) < 0.06f && marked.bookmarks[0].yaw == 90);
+            CHECK(std::fabs(marked.bookmarks[1].east + 300) < 0.06f && std::fabs(marked.bookmarks[1].yaw - 359.5f) < 0.06f);
+            CHECK(marked.hasSpot && marked.fov == 95);  // the rest of the file is read as before
+            const ponderosa::Settings odd = ponderosa::parseSettings(
+                "mark1_east 5\nmark2_east 1\nmark2_north 2\nmark3_north 9\nmark0_east 1\nmark0_north 1\nmark21_east 1\nmark21_north 1\nmarkx_east 1\n"
+                "mark4_east 1e30\nmark4_north 2\nmark4_yaw 725\nmark4_colour 3\nmark5_east banana\nmark5_north 3\n");
+            CHECK(odd.bookmarks.size() == 2 && odd.bookmarks[0].number == 2 && odd.bookmarks[1].number == 4);  // half a mark, or a bad number, is none
+            CHECK(odd.bookmarks[1].east == ponderosa::kMaxSpotOffset && odd.bookmarks[1].yaw == 5);
+            CHECK(!odd.hasSpot && odd.fov == 70);
+            // The next free number fills a gap, and runs out at the limit.
+            CHECK(ponderosa::freeBookmarkNumber({}) == 1 && ponderosa::freeBookmarkNumber(marked.bookmarks) == 1);
+            std::vector<ponderosa::Bookmark> full;
+            for (int n = 1; n <= ponderosa::kMaxBookmarks; ++n) full.push_back({n, 0, 0, 0});
+            CHECK(ponderosa::freeBookmarkNumber(full) == 0);
+            full.erase(full.begin() + 4);
+            CHECK(ponderosa::freeBookmarkNumber(full) == 5);
         }
         CHECK(ponderosa::frameStep(0.016f) == 0.016f && ponderosa::frameStep(0.2f) == 0.2f && ponderosa::frameStep(3.0f) == 0.25f);
         CHECK(std::string(ponderosa::compass(0)) == "N" && std::string(ponderosa::compass(359)) == "N");
