@@ -370,6 +370,8 @@ int main(int argc, char** argv) {
     holdMouse(true);
     ponderosa::Settings beforeReset;
     float undoLeft = 0;  // seconds a second Backspace still undoes the first
+    struct Spot { float x, z, yaw, pitch, eyeY; bool flying; } beforeStart{};
+    float startUndoLeft = 0;  // and a second R the first
     bool held[256] = {};
     int shots = 0;
     auto last = Clock::now();
@@ -418,7 +420,19 @@ int main(int argc, char** argv) {
                     hud = d.panel;
                     stream.setLoadRadius(d.viewRadius);
                     say(undoing ? "Your settings are back" : "Settings back to the defaults: Backspace again to undo");
+                } else if (e.scancode == kR && startUndoLeft > 0) {
+                    startUndoLeft = 0;
+                    walker.x = beforeStart.x;
+                    walker.z = beforeStart.z;
+                    walker.yawDeg = beforeStart.yaw;
+                    walker.pitchDeg = beforeStart.pitch;
+                    walker.eyeY = beforeStart.eyeY;
+                    walker.hop = walker.hopSpeed = 0;
+                    flying = beforeStart.flying;
+                    say("Back where you were");
                 } else if (e.scancode == kR) {
+                    beforeStart = {walker.x, walker.z, walker.yawDeg, walker.pitchDeg, walker.eyeY, flying};
+                    startUndoLeft = 3;
                     walker.x = startX;
                     walker.z = startZ;
                     walker.yawDeg = a.yaw;
@@ -426,7 +440,7 @@ int main(int argc, char** argv) {
                     flying = false;
                     walker.hop = walker.hopSpeed = 0;
                     walker.eyeY = stream.groundAt(startX, startZ) + ponderosa::kEyeHeight;
-                    say("Back at the start");
+                    say("Back at the start: R again to go back");
                 } else if (e.scancode == kH) {
                     helpOpen = !helpOpen;
                     helpAtStart = false;
@@ -467,6 +481,7 @@ int main(int argc, char** argv) {
         if (elapsed > 0) fps += (1.0f / elapsed - fps) * std::min(1.0f, elapsed * 2);  // about half a second of smoothing
         noteLeft -= dt;
         undoLeft -= dt;
+        startUndoLeft -= dt;
         zoom += ((held[kZ] ? 0.3f : 1.0f) - zoom) * std::min(1.0f, dt * 12);
         walker.look(((held[kRight] ? 1.0f : 0.0f) - (held[kLeft] ? 1.0f : 0.0f)) * 90.0f * dt,
                     ((held[kUp] ? 1.0f : 0.0f) - (held[kDown] ? 1.0f : 0.0f)) * 60.0f * dt);
