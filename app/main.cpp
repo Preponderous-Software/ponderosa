@@ -1,6 +1,7 @@
 // ponderosa: walk or fly a streamed map of tiles built by `uv run ponderosa build`.
 // `ponderosa --help` lists the options, and H in the window lists the controls.
 #include <algorithm>
+#include <cstring>
 #include <chrono>
 #include <cctype>
 #include <cmath>
@@ -16,6 +17,7 @@
 
 #include "big_map.h"
 #include "landmarks.h"
+#include "places_walk.h"
 #include "ponderosa.h"
 #include "settings.h"
 #include "start_map.h"
@@ -41,6 +43,7 @@ double ms(Clock::time_point from) { return std::chrono::duration<double, std::mi
 constexpr int kA = 4, kD = 7, kE = 8, kF = 9, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kRightCtrl = 228, kMinus = 45, kEquals = 46, k9 = 38, k0 = 39, kComma = 54, kPeriod = 55, kTab = 43, kPageUp = 75, kPageDown = 78, kH = 11, kI = 12, kR = 21, kZ = 29, kBackspace = 42, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48,
               kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
+constexpr int kG = 10, kT = 23;
 constexpr int kSlash = 56, kB = 5, kDelete = 76, kM = 16, kEnter = 40, kKeypadEnter = 88, k1 = 30;
 constexpr float kGlyph = 16, kLineGap = 22;  // HUD text, in pixels
 
@@ -63,6 +66,8 @@ constexpr const char* kUsage =
     "  --pass-east M --pass-north M  move in a straight line; fails if no tile unloaded\n"
     "  --bench FRAMES     time a full turn\n"
     "  --minimap          draw the corner minimap in a screenshot\n"
+    "  --places           draw the Places panel (G) in a screenshot\n"
+    "  --guided           start the guided walk (T) before the screenshot\n"
     "  --start-screen     draw the start screen; --east/--north mark \"you were here\", --start-pick N selects a row\n"
     "\n"
     "Press H in the window for the controls.\n";
@@ -73,7 +78,7 @@ struct Args {
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = 40, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
     int width = 1280, height = 720, bench = 0, startPick = 0;
-    bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false, startScreen = false, minimap = false;  // startGiven: a flag chose where to start
+    bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false, startScreen = false, minimap = false, places = false, guided = false;  // startGiven: a flag chose where to start
 };
 
 bool parse(int argc, char** argv, Args& a) {
@@ -83,7 +88,7 @@ bool parse(int argc, char** argv, Args& a) {
             std::fputs(kUsage, stdout);
             std::exit(0);
         }
-        const bool flag = k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--start-screen" || k == "--minimap";
+        const bool flag = k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--start-screen" || k == "--minimap" || k == "--places" || k == "--guided";
         if (!flag && k.rfind("--", 0) == 0 && i + 1 >= argc) {
             std::fprintf(stderr, "ponderosa: %s needs a value (--help lists the options)\n", k.c_str());
             return false;
@@ -127,6 +132,8 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--hud") a.hud = true;
         else if (k == "--start-screen") a.startScreen = true;
         else if (k == "--minimap") a.minimap = true;
+        else if (k == "--places") a.places = true;
+        else if (k == "--guided") a.guided = true;
         else if (k == "--start-pick") a.startPick = std::atoi(val());
         else if (k == "--screenshot") a.screenshot = val();
         else {
@@ -357,6 +364,13 @@ int main(int argc, char** argv) {
     const size_t landmarkEnd = rows.size();
     std::vector<ponderosa::MapPlace> mapPlaces;  // the landmarks of the start screen, for the large map in play
     for (size_t i = firstLandmark; i < landmarkEnd; ++i) mapPlaces.push_back({rows[i].label, rows[i].east, rows[i].north});
+    // The Places panel (G) and the guided walk (T): the landmarks the tiles cover, numbered as on the start screen.
+    std::vector<ponderosa::Landmark> places;
+    for (const auto& m : landmarks)
+        if (overview.covers(m.east, m.north) && hasTileAt(m.east, m.north)) places.push_back(m);
+    ponderosa::GuidedWalk walk;
+    bool placesOpen = a.places && !places.empty(), placesMouseWas = false;
+    size_t placeSel = 0;  // the highlighted row of the Places panel
     std::vector<ponderosa::Bookmark> bookmarks = a.headless ? std::vector<ponderosa::Bookmark>{} : saved.bookmarks;
     // The bookmarks come after the landmarks, and are cut again whenever one is saved or deleted.
     auto bookmarkRows = [&]() {
@@ -602,6 +616,44 @@ int main(int argc, char** argv) {
         if (noteLeft > 0 && !writeLines((static_cast<float>(w) - static_cast<float>(note.size()) * kGlyph) / 2, static_cast<float>(h) - 44, note, yellow)) return false;
         return true;
     };
+    // The Places panel: the landmarks in a list, the highlighted one's kind beneath.
+    auto drawPlacesPanel = [&]() -> bool {
+        const ponderosa::PlacesPanel panel = ponderosa::placesPanel(static_cast<float>(w), static_cast<float>(h), places.size());
+        const float white[4] = {1, 1, 1, 1}, gold[4] = {1, 0.85f, 0.35f, 1};
+        std::vector<StrataRect> rects = {{0, 0, static_cast<float>(w), static_cast<float>(h), {0, 0, 0, 0.6f}},
+                                         {panel.x, panel.y, panel.w, panel.h, {0, 0, 0, 0.75f}}};
+        if (placeSel < places.size()) rects.push_back({panel.x + 4, panel.rowsTop + static_cast<float>(placeSel) * panel.rowHeight - 2, panel.w - 8, panel.rowHeight, {1, 0.85f, 0.35f, 0.3f}});
+        if (!check(strata_submit_rects(engine, rects.data(), static_cast<int32_t>(rects.size())), "places panel")) return false;
+        std::vector<StrataText> texts;
+        const std::string title = "Go to: a number key (0 is 10), a click or Enter. Esc closes";
+        const std::string heading = title.size() <= panel.columns ? title : "Go to: a click or Enter. Esc closes";
+        texts.push_back({panel.x + 8, panel.y + 8, panel.glyph, STRATA_TEXT_SHADOW, {gold[0], gold[1], gold[2], 1}, heading.c_str()});
+        // The row under the title says how to see them all, which the panel would otherwise keep quiet about.
+        const std::string tour = walk.active() ? "T skips to the next stop of the guided walk" : "T starts a guided walk through them all";
+        if (tour.size() <= panel.columns) texts.push_back({panel.x + 8, panel.y + 8 + panel.rowHeight, panel.glyph, STRATA_TEXT_SHADOW, {white[0], white[1], white[2], 0.7f}, tour.c_str()});
+        std::vector<std::string> rows;
+        for (size_t i = 0; i < places.size(); ++i) rows.push_back(ponderosa::placeRow(i, places[i].name));
+        for (size_t i = 0; i < rows.size(); ++i)
+            texts.push_back({panel.x + 8, panel.rowsTop + static_cast<float>(i) * panel.rowHeight, panel.glyph, STRATA_TEXT_SHADOW,
+                             {white[0], white[1], white[2], i == placeSel ? 1.0f : 0.85f}, rows[i].c_str()});
+        const std::string kind = placeSel < places.size() ? places[placeSel].kind : "";
+        if (!kind.empty()) texts.push_back({panel.x + 8, panel.kindTop, panel.glyph, STRATA_TEXT_SHADOW, {gold[0], gold[1], gold[2], 1}, kind.c_str()});
+        return check(strata_submit_text(engine, texts.data(), static_cast<int32_t>(texts.size())), "places text");
+    };
+    // The guided walk's panel: how far to the next landmark and which way, with an arrow for it.
+    auto drawWalkPanel = [&]() -> bool {
+        if (!walk.active()) return true;
+        const ponderosa::Landmark& target = places[walk.next()];
+        const double east = origin.ix * static_cast<double>(manifest.tileSize) + walker.x;
+        const double north = (origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z;
+        const float turn = ponderosa::turnToFace(walker.yawDeg, east, north, target.east, target.north);
+        const std::string line = ponderosa::nextText(target.name, ponderosa::placeDistance(target, east, north), turn);
+        const std::string progress = "Stop " + std::to_string(walk.position() + 1) + " of " + std::to_string(walk.count()) + ": T skips, Shift+T stops";
+        const float white[4] = {1, 1, 1, 1};
+        const float width = static_cast<float>(std::max(line.size(), progress.size())) * kGlyph + 16, top = hud ? 7 * kLineGap + 24 : 8;
+        const StrataRect panel{8, top, width, 2 * kLineGap + 10, {0, 0, 0, 0.5f}};
+        return check(strata_submit_rects(engine, &panel, 1), "walk panel") && writeLines(16, top + 6, line + "\n" + progress, white);
+    };
     auto overlay = [&]() -> bool {
         if (bigMap) return drawBigMap();
         const float yellow[4] = {1, 0.9f, 0.5f, 1};
@@ -613,19 +665,20 @@ int main(int argc, char** argv) {
             const StrataRect strip{(static_cast<float>(w) - static_cast<float>(width) * kGlyph) / 2 - 8, static_cast<float>(h) - 110, static_cast<float>(width) * kGlyph + 16, 2 * kLineGap + 10, {0, 0, 0, 0.75f}};
             if (!check(strata_submit_rects(engine, &strip, 1), "problem strip") || !writeLines(strip.x + 8, strip.y + 6, problem, orange)) return false;
         }
-        if (!a.headless && !mouseHeld) {
+        if (!a.headless && !mouseHeld && !placesOpen) {
             const std::string freed = helpOpen ? "Click to look around. Esc closes the help." : "Click to look around. Esc again quits.";
             const float room = helpOpen ? static_cast<float>(w) - 33 * kGlyph - 24 : static_cast<float>(w);  // clear of the help panel
             if (!writeLines(std::max(8.0f, (room - static_cast<float>(freed.size()) * kGlyph) / 2), 7 * kLineGap + 34, freed, yellow)) return false;
         }
+        if (placesOpen) return drawPlacesPanel();
         if (helpOpen) {
             const float white[4] = {1, 1, 1, 1};
-            const StrataRect panel{static_cast<float>(w) - 33 * kGlyph - 24, 8, 33 * kGlyph + 16, 19 * kLineGap + 10, {0, 0, 0, 0.72f}};
+            const StrataRect panel{static_cast<float>(w) - 33 * kGlyph - 24, 8, 33 * kGlyph + 16, (1.0f + static_cast<float>(std::count(ponderosa::kHelpText, ponderosa::kHelpText + std::strlen(ponderosa::kHelpText), '\n'))) * kLineGap + 10, {0, 0, 0, 0.72f}};
             if (!check(strata_submit_rects(engine, &panel, 1), "help panel") ||
                 !writeLines(panel.x + 8, 14, ponderosa::kHelpText, white))
                 return false;
         }
-        if (!drawMinimap()) return false;
+        if (!drawMinimap() || !drawWalkPanel()) return false;
         if (!hud) return true;
         // Shift's speed while it is held and the player is moving, the cruising speed otherwise.
         const float cruise = flying ? flySpeed : walkSpeed;
@@ -685,6 +738,7 @@ int main(int argc, char** argv) {
         walker.stepHop(dt);
     };
 
+    if (a.guided) walk.start(places, origin.ix * static_cast<double>(manifest.tileSize) + walker.x, (origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z);
     if (a.headless) {
         const float dt = 1.0f / 60.0f;
         for (int i = 0, steps = static_cast<int>(a.walkAhead * 60.0f); ok && i < steps; ++i) {
@@ -757,6 +811,47 @@ int main(int argc, char** argv) {
         else say("View " + std::to_string(static_cast<int>(radius)) + " m");
     };
     auto holdMouse = [&](bool hold) { mouseHeld = check(strata_set_relative_mouse_mode(engine, hold ? 1 : 0), "mouse look") && hold; };
+    auto playerEast = [&]() { return origin.ix * static_cast<double>(manifest.tileSize) + walker.x; };
+    auto playerNorth = [&]() { return (origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z; };
+    auto openPlaces = [&] {
+        placesMouseWas = mouseHeld;
+        holdMouse(false);
+        placesOpen = true;
+        helpOpen = helpAtStart = false;
+    };
+    auto closePlaces = [&] {
+        placesOpen = false;
+        if (placesMouseWas) holdMouse(true);
+    };
+    // Goes to a landmark: on foot, to the ground beside it; flying, to the same height above the ground there.
+    auto goToPlace = [&](size_t i) -> bool {
+        const ponderosa::Landmark& p = places[i];
+        if (!hasTileAt(p.east, p.north)) {
+            say("There is no map there");
+            return false;
+        }
+        const float height = flying ? walker.eyeY - stream.groundAt(walker.x, walker.z) : ponderosa::kEyeHeight;
+        walker.x = static_cast<float>(p.east - origin.ix * static_cast<double>(manifest.tileSize));
+        walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - p.north);
+        stream.update(walker.x, walker.z, 1000);
+        if (!flying) for (float r = 0; r < 60 && stream.solids().inside(walker.x, walker.z); r += 1.0f) walker.x += 1.0f;
+        walker.eyeY = stream.groundAt(walker.x, walker.z) + height;
+        walker.hop = walker.hopSpeed = 0;
+        say("At " + p.name);
+        return true;
+    };
+    auto startOrSkipWalk = [&] {
+        if (places.empty()) {
+            say("There are no landmarks to walk to");
+        } else if (!walk.active()) {
+            walk.start(places, playerEast(), playerNorth());
+            say("Guided walk: " + std::to_string(places.size()) + " landmarks, nearest first. T skips one, Shift+T stops");
+        } else if (walk.skip()) {
+            say("Skipped to " + places[walk.next()].name);
+        } else {
+            say("That was the last landmark: the guided walk is over");
+        }
+    };
     holdMouse(!startScreen);
     // The large map needs the cursor, so it takes the mouse and gives it back; nothing moves while it is open.
     auto openBigMap = [&] {
@@ -854,6 +949,20 @@ int main(int argc, char** argv) {
                     if (!e.repeat && (e.scancode == kEscape || e.scancode == kM)) closeBigMap();
                     break;
                 }
+                if (placesOpen) {
+                    const size_t count = places.size();
+                    const int numbered = ponderosa::placeForKey(e.scancode, count);
+                    if (e.scancode == kDown || e.scancode == kUp) placeSel = ponderosa::placeStep(placeSel, count, e.scancode == kDown);
+                    else if (e.repeat) break;
+                    else if (e.scancode == kEscape || e.scancode == kG) closePlaces();
+                    else if (e.scancode == kT && !held[225] && !held[229]) {
+                        closePlaces();
+                        startOrSkipWalk();  // as T does outside, which the panel's second row offers
+                    } else if (numbered >= 0 || ((e.scancode == kEnter || e.scancode == kKeypadEnter || e.scancode == kSpace) && placeSel < count)) {
+                        if (goToPlace(numbered >= 0 ? static_cast<size_t>(numbered) : placeSel)) closePlaces();
+                    }
+                    break;
+                }
                 if (e.scancode == kPageUp) changeSpeed(1);
                 else if (e.scancode == kPageDown) changeSpeed(-1);
                 else if (e.scancode == kComma || e.scancode == kPeriod) {
@@ -919,6 +1028,15 @@ int main(int argc, char** argv) {
                     walker.hop = walker.hopSpeed = 0;
                     walker.eyeY = stream.groundAt(startX, startZ) + ponderosa::kEyeHeight;
                     say("Back at the start: R again to go back");
+                } else if (e.scancode == kG && !places.empty()) {
+                    openPlaces();
+                } else if (e.scancode == kT) {
+                    if (held[225] || held[229]) {
+                        say(walk.active() ? "Guided walk stopped" : "No guided walk: T starts one");
+                        walk.stop();
+                    } else {
+                        startOrSkipWalk();
+                    }
                 } else if (e.scancode == kH) {
                     helpOpen = !helpOpen;
                     helpAtStart = false;
@@ -974,6 +1092,11 @@ int main(int argc, char** argv) {
                 if (e.scancode >= 0 && e.scancode < 256) held[e.scancode] = false;
                 break;
             case STRATA_EVENT_MOUSE_BUTTON_DOWN:
+                if (placesOpen) {
+                    const int row = e.button == 1 ? ponderosa::placeRowAt(ponderosa::placesPanel(static_cast<float>(w), static_cast<float>(h), places.size()), e.x, e.y) : -1;
+                    if (row >= 0 && goToPlace(static_cast<size_t>(row))) closePlaces();
+                    break;
+                }
                 if (startScreen) {
                     if (e.button != 1) break;
                     const ponderosa::StartLayout& L = startPlan;
@@ -1043,7 +1166,7 @@ int main(int argc, char** argv) {
         undoSettings.tick(dt);
         undoStart.tick(dt);
         zoom += ((held[kZ] ? 0.3f : 1.0f) - zoom) * std::min(1.0f, dt * 12);
-        if (startScreen || bigMap) std::fill(std::begin(held), std::end(held), false);  // the keys on the start screen are not movement
+        if (startScreen || bigMap || placesOpen) std::fill(std::begin(held), std::end(held), false);  // the keys on the start screen are not movement
         walker.look(((held[kRight] ? 1.0f : 0.0f) - (held[kLeft] ? 1.0f : 0.0f)) * 90.0f * dt,
                     ((held[kUp] ? 1.0f : 0.0f) - (held[kDown] ? 1.0f : 0.0f)) * 60.0f * dt);
         if (!flying && held[kSpace]) walker.jump();
@@ -1062,6 +1185,10 @@ int main(int argc, char** argv) {
             const float nextX = walker.x + (ahead * fx - right * fz) * reach, nextZ = walker.z + (ahead * fz + right * fx) * reach;
             if (flying && !stream.flyable(nextX, nextZ)) say("The map ends here");
             else if (!flying && !stream.overTile(nextX, nextZ)) say("The streets end here. F flies on.");
+        }
+        if (walk.active() && !startScreen) {
+            const int reached = walk.update(places, playerEast(), playerNorth());
+            if (reached >= 0) say(walk.active() ? "Arrived: " + places[static_cast<size_t>(reached)].name : "Arrived: " + places[static_cast<size_t>(reached)].name + ". That was the last stop");
         }
         if (held[kLeftBracket]) light.time_of_day -= dt * 0.05f;
         if (held[kRightBracket]) light.time_of_day += dt * 0.05f;

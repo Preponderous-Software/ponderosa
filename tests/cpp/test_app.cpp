@@ -10,6 +10,7 @@
 #include <sstream>
 #include "big_map.h"
 #include "landmarks.h"
+#include "places_walk.h"
 #include "ponderosa.h"
 #include "settings.h"
 #include "start_map.h"
@@ -80,7 +81,7 @@ static void testTimePresets() {
     int lines = 0;
     std::istringstream help(ponderosa::kHelpText);
     for (std::string line; std::getline(help, line); ++lines) CHECK(line.size() <= 33);
-    CHECK(lines == 19);
+    CHECK(lines == 20);
 }
 
 static void testLandmarks() {
@@ -541,12 +542,62 @@ static void testUndoWindow() {
     CHECK(!u.open());
 }
 
+void testPlacesWalk() {
+    using ponderosa::Landmark;
+    auto at = [](const char* name, double e, double n) { Landmark m; m.name = name; m.east = e; m.north = n; return m; };
+    // File order is A, B, C, D; walking from the origin the nearest-neighbour order is C, A, D, B.
+    const std::vector<Landmark> p = {at("A", 1000, 0), at("B", 3000, 3000), at("C", 0, 400), at("D", 1000, 2000)};
+    CHECK(ponderosa::walkOrder(p, 0, 0) == std::vector<size_t>({2, 0, 3, 1}));
+    CHECK(ponderosa::walkOrder({}, 0, 0).empty());
+    CHECK(ponderosa::walkOrder({at("tie1", 100, 0), at("tie2", -100, 0)}, 0, 0) == std::vector<size_t>({0, 1}));  // a tie keeps file order
+
+    // Direction wording: facing north (yaw 0), then facing east.
+    auto word = [](float yaw, double e, double n) { return std::string(ponderosa::sideWord(ponderosa::turnToFace(yaw, 0, 0, e, n))); };
+    CHECK(word(0, 0, 100) == "ahead" && word(0, 100, 0) == "to your right" && word(0, 0, -100) == "behind you" && word(0, -100, 0) == "to your left");
+    CHECK(word(0, -100, 100) == "ahead-left" && word(0, 100, 100) == "ahead-right" && word(0, 100, -100) == "behind-right" && word(0, -100, -100) == "behind-left");
+    CHECK(word(90, 100, 0) == "ahead" && word(90, 0, 100) == "to your left" && word(320, 0, 100) == "ahead-right");
+    CHECK(ponderosa::nextText("Library Park", 237, 330) == "Next: Library Park, 240 m ahead-left");
+    CHECK(ponderosa::nextText("Library Park", 1520, 0) == "Next: Library Park, 1.5 km ahead");
+    CHECK(ponderosa::nextText("X", 4, 0) == "Next: X, 0 m ahead");
+
+    // Start, arrive, skip, stop.
+    ponderosa::GuidedWalk walk;
+    CHECK(!walk.active() && !walk.start({}, 0, 0) && !walk.active());
+    CHECK(walk.start(p, 0, 0) && walk.active() && walk.count() == 4 && walk.next() == 2 && walk.position() == 0);
+    CHECK(walk.update(p, 0, 0) == -1 && walk.next() == 2);                         // 400 m from C: not there
+    CHECK(walk.update(p, 0, 400 - 26) == -1);                                      // just outside 25 m
+    CHECK(walk.update(p, 20, 400) == 2 && walk.active() && walk.next() == 0);      // within 25 m: arrived, on to A
+    CHECK(walk.update(p, 20, 400) == -1);                                          // standing at C does not count A
+    CHECK(walk.skip() && walk.next() == 3 && walk.position() == 2);                // T skips A
+    CHECK(walk.update(p, 1000, 2000) == 3 && walk.next() == 1);                    // ground distance only, so flying counts the same
+    walk.stop();
+    CHECK(!walk.active() && walk.update(p, 3000, 3000) == -1 && !walk.skip());
+    CHECK(walk.start(p, 3000, 3000) && walk.next() == 1);                          // a new walk starts from where the player is
+    CHECK(walk.update(p, 3000, 3000) == 1 && walk.next() == 3 && walk.skip() && walk.skip() && !walk.skip() && !walk.active());  // the last skip ends it
+    CHECK(walk.start(p, 0, 0));
+    for (int i = 0; i < 3; ++i) CHECK(walk.skip());
+    CHECK(walk.update(p, 3000, 3000) == 1 && !walk.active());                      // arriving at the last stop ends the walk
+
+    // The panel's keys and rows.
+    CHECK(ponderosa::placeForKey(30, 13) == 0 && ponderosa::placeForKey(38, 13) == 8 && ponderosa::placeForKey(39, 13) == 9);
+    CHECK(ponderosa::placeForKey(39, 5) == -1 && ponderosa::placeForKey(35, 5) == -1 && ponderosa::placeForKey(29, 13) == -1 && ponderosa::placeForKey(40, 13) == -1);
+    CHECK(ponderosa::placeStep(0, 13, false) == 12 && ponderosa::placeStep(12, 13, true) == 0 && ponderosa::placeStep(3, 13, true) == 4 && ponderosa::placeStep(0, 0, true) == 0);
+    CHECK(ponderosa::placeRow(0, "Library Park") == "1  Library Park" && ponderosa::placeRow(9, "X") == "10 X");
+    const ponderosa::PlacesPanel panel = ponderosa::placesPanel(1280, 720, 13);
+    CHECK(ponderosa::placeRowAt(panel, panel.x + 20, panel.rowsTop + 1) == 0);
+    CHECK(ponderosa::placeRowAt(panel, panel.x + 20, panel.rowsTop + 12 * panel.rowHeight + 1) == 12);
+    CHECK(ponderosa::placeRowAt(panel, panel.x + 20, panel.rowsTop + 13 * panel.rowHeight + 1) == -1);  // below the last row
+    CHECK(ponderosa::placeRowAt(panel, panel.x + 20, panel.rowsTop - 2) == -1 && ponderosa::placeRowAt(panel, panel.x - 5, panel.rowsTop + 1) == -1);
+    CHECK(panel.y + panel.h <= 720);
+}
+
 int main() {
     testBigMap();
     testUndoWindow();
     testStreaming();
     testLandmarks();
     testStreetSearch();
+    testPlacesWalk();
     testTimePresets();
     testStartMap();
     testWalking();

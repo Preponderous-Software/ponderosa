@@ -62,6 +62,8 @@ Press **H** in the window to see the controls at any time.
 | F | Fly, or land on the ground outside any building |
 | E or Space, Q or Ctrl | Climb and descend while flying |
 | R | Back to where you started. R again straight away goes back to where you were |
+| G | List the landmarks (the same numbered list as the start screen). A number key (1 to 9, 0 for the tenth), a click or Enter takes you to one, on foot or flying; the arrow keys choose, T starts the guided walk, Esc or G closes. |
+| T | Guided walk: visits every landmark, nearest first from where you stand, then each next-nearest. The panel says how far the next one is and which way ("Next: Library Park, 240 m ahead-left"); within 25 m it counts as reached and shows its name. T again skips to the next, Shift+T stops. Works on foot and flying. |
 | 1, 2, 3, 4 | Jump to dawn, noon, dusk or night |
 | `[` and `]` | Move the time of day |
 | P | Save a screenshot |
