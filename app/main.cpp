@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -24,6 +25,12 @@
 #include "tile.h"
 #include "walker.h"
 #include "exe_dir.h"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -178,6 +185,18 @@ bool check(StrataStatus s, const char* what) {
     return false;
 }
 
+
+// Says why the program cannot go on. On Windows a window that was double-clicked has no console to read, so a window
+// that was asked for gets a message box too.
+void fatal(const std::string& what, bool popup) {
+    std::fprintf(stderr, "ponderosa: %s\n", what.c_str());
+#ifdef _WIN32
+    if (popup) MessageBoxA(nullptr, what.c_str(), "Ponderosa", MB_OK | MB_ICONERROR);
+#else
+    (void)popup;
+#endif
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -188,13 +207,17 @@ int main(int argc, char** argv) {
     if (!a.radiusGiven && !a.headless) a.radius = saved.viewRadius;
     if (a.tiles.empty()) a.tiles = streetkit::findTiles(argc > 0 ? argv[0] : "");
     if (a.tiles.empty()) {
-        std::fprintf(stderr, "ponderosa: no tiles folder beside the program; pass --tiles DIR\n");
+        fatal("There is no map beside the program. Unzip the whole download, or pass --tiles DIR.", !a.headless);
         return 1;
     }
     ponderosa::Manifest manifest;
     std::string err;
     if (!ponderosa::loadManifest(a.tiles, manifest, &err)) {
-        std::fprintf(stderr, "ponderosa: %s\n", err.c_str());
+        fatal("The map could not be read (" + err + "). Unzip the download again.", !a.headless);
+        return 1;
+    }
+    if (manifest.tiles.empty()) {
+        fatal("The map has no tiles. Unzip the download again.", !a.headless);
         return 1;
     }
     if (strata_abi_version() != STRATA_ABI_VERSION || strata_abi_minor() < 11) {
@@ -233,8 +256,19 @@ int main(int argc, char** argv) {
     ponderosa::StreamConfig config;
     config.loadRadius = a.radius;
     config.unloadRadius = a.radius + 200;
+    // A window keeps going without a tile it cannot read: the area stays empty and this is shown on screen, for good.
+    // A render has nothing to show for it, so it stops.
+    std::string problem;
+    std::set<std::pair<int, int>> unreadable;
     streetkit::Stream stream(engine, manifest, origin, config, [&](streetkit::TileKey k, streetkit::Tile& t, std::string* why) {
-        return streetkit::loadTile(manifest.path(k), t, why) ? streetkit::TileFetch::Ready : streetkit::TileFetch::Failed;
+        if (unreadable.count({k.ix, k.iy})) return streetkit::TileFetch::Pending;  // not read again, every frame
+        if (streetkit::loadTile(manifest.path(k), t, why)) return streetkit::TileFetch::Ready;
+        const std::string name = std::filesystem::path(manifest.path(k)).filename().string();
+        problem = "A map tile could not be read: " + name + ".\nUnzip the download again.";
+        std::fprintf(stderr, "ponderosa: A map tile could not be read: %s. Unzip the download again.\n", name.c_str());
+        if (a.headless) return streetkit::TileFetch::Failed;
+        unreadable.insert({k.ix, k.iy});
+        return streetkit::TileFetch::Pending;
     });
 
     const std::vector<ponderosa::Landmark> landmarks = loadLandmarks(manifest.dir);
@@ -246,9 +280,9 @@ int main(int argc, char** argv) {
     walker.pitchDeg = a.pitch;
     ponderosa::Overview overview;
     bool ok = true;
-    if (!manifest.overview.empty()) {
-        ok = ponderosa::loadOverview(manifest.dir + "/" + manifest.overview, overview, &err);
-        if (!ok) std::fprintf(stderr, "ponderosa: %s\n", err.c_str());
+    if (!manifest.overview.empty() && !ponderosa::loadOverview(manifest.dir + "/" + manifest.overview, overview, &err)) {
+        std::fprintf(stderr, "ponderosa: the overview could not be read (%s); going on without it\n", err.c_str());
+        overview = ponderosa::Overview{};  // it is only the far view and the start map
     }
     if (ok && !overview.empty()) ok = stream.showOverview(overview);
     ok = ok && stream.update(walker.x, walker.z, 1000);
@@ -519,6 +553,12 @@ int main(int argc, char** argv) {
         const float yellow[4] = {1, 0.9f, 0.5f, 1};
         if (noteLeft > 0 && !writeLines((static_cast<float>(w) - static_cast<float>(note.size()) * kGlyph) / 2, static_cast<float>(h) - 48, note, yellow))
             return false;
+        if (!problem.empty()) {  // stays up: the tile is not coming back
+            const float orange[4] = {1, 0.55f, 0.3f, 1};
+            const size_t width = std::max(problem.find('\n'), problem.size() - problem.find('\n') - 1);
+            const StrataRect strip{(static_cast<float>(w) - static_cast<float>(width) * kGlyph) / 2 - 8, static_cast<float>(h) - 110, static_cast<float>(width) * kGlyph + 16, 2 * kLineGap + 10, {0, 0, 0, 0.75f}};
+            if (!check(strata_submit_rects(engine, &strip, 1), "problem strip") || !writeLines(strip.x + 8, strip.y + 6, problem, orange)) return false;
+        }
         if (!a.headless && !mouseHeld) {
             const std::string freed = helpOpen ? "Click to look around. Esc closes the help." : "Click to look around. Esc again quits.";
             const float room = helpOpen ? static_cast<float>(w) - 33 * kGlyph - 24 : static_cast<float>(w);  // clear of the help panel
@@ -634,8 +674,13 @@ int main(int argc, char** argv) {
         return ok ? 0 : 1;
     }
 
+    if (!ok) {
+        fatal("The map could not be shown. Unzip the download again, or update your graphics driver.", true);
+        strata_destroy(engine);
+        return 1;
+    }
     std::puts("H shows the controls");
-    bool running = ok;
+    bool running = ok, failed = false;
     // R goes to the start point, which is not where a continued run began.
     const float startX = static_cast<float>(startEast - origin.ix * static_cast<double>(manifest.tileSize));
     const float startZ = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - startNorth);
@@ -929,10 +974,14 @@ int main(int argc, char** argv) {
         const bool missing = stream.overTile(walker.x, walker.z) && !stream.walkable(walker.x, walker.z);
         if (!stream.update(walker.x, walker.z, ponderosa::loadDue(sinceLoad, missing) ? 1 : 0) || !draw() ||
             !check(strata_present(engine), "present"))
-            running = false;
+            running = false, failed = true;
         if (stream.loads() != loadsBefore) sinceLoad = 0;
     }
     saveSettings(currentSettings());
     strata_destroy(engine);
+    if (failed) {
+        fatal("The viewer stopped because the renderer failed. Details are in the console.", true);
+        return 1;
+    }
     return 0;
 }

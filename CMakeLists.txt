@@ -45,6 +45,9 @@ target_link_libraries(ponderosa_tiles INTERFACE streetkit::streetkit)
 
 add_executable(ponderosa app/main.cpp)
 target_link_libraries(ponderosa PRIVATE ponderosa_tiles strata::static)
+if(WIN32)
+  target_link_libraries(ponderosa PRIVATE user32)  # the message box that says why the viewer stopped
+endif()
 if(NOT MSVC)
   target_compile_options(ponderosa PRIVATE -Wall -Wextra)
 endif()
@@ -65,3 +68,11 @@ add_test(NAME render_walk
   COMMAND $<TARGET_FILE:ponderosa> --headless --width 640 --height 360 --yaw 90 --radius 300 --pass-east -900
           --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/walk.png)
 set_tests_properties(render_walk render_fly render_overview PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+
+# A tile or the overview that cannot be read (needs build/tiles): a copy is damaged, then the viewer is run on it.
+foreach(damage overview tile missing)
+  add_test(NAME damaged_${damage}
+    COMMAND ${CMAKE_COMMAND} -DPONDEROSA=$<TARGET_FILE:ponderosa> -DTILES=${CMAKE_CURRENT_SOURCE_DIR}/build/tiles
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/damaged_${damage} -DDAMAGE=${damage} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/damaged_tiles.cmake)
+  set_tests_properties(damaged_${damage} PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+endforeach()
