@@ -37,7 +37,7 @@ constexpr const char* kUsage =
     "  --tiles DIR        the tiles to open (default: the tiles folder beside the program)\n"
     "  --radius M         how far detailed tiles load (default 700, or your saved view)\n"
     "  --fly              start in the air, --altitude M above the ground (default 60)\n"
-    "  --east M --north M start this far from the map's start point\n"
+    "  --east M --north M start this far from the map's start point (else it continues where you left off)\n"
     "  --yaw D --pitch D  start facing this way; yaw 0 is north, 90 is east\n"
     "  --time T           time of day, 0 to 1 (default 0.45)\n"
     "  --width W --height H  window size\n"
@@ -58,7 +58,7 @@ struct Args {
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = 40, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
     int width = 1280, height = 720, bench = 0;
-    bool headless = false, run = false, hud = false, radiusGiven = false;
+    bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false;  // startGiven: a flag chose where to start
 };
 
 bool parse(int argc, char** argv, Args& a) {
@@ -76,16 +76,31 @@ bool parse(int argc, char** argv, Args& a) {
         auto val = [&]() -> const char* { return argv[++i]; };
         if (k == "--tiles") a.tiles = val();
         else if (k == "--time") a.time = static_cast<float>(std::atof(val()));
-        else if (k == "--yaw") a.yaw = static_cast<float>(std::atof(val()));
-        else if (k == "--pitch") a.pitch = static_cast<float>(std::atof(val()));
-        else if (k == "--fly") a.fly = true;
+        else if (k == "--yaw") {
+            a.yaw = static_cast<float>(std::atof(val()));
+            a.startGiven = true;
+        }
+        else if (k == "--pitch") {
+            a.pitch = static_cast<float>(std::atof(val()));
+            a.startGiven = true;
+        }
+        else if (k == "--fly") {
+            a.fly = true;
+            a.startGiven = true;
+        }
         else if (k == "--altitude") a.altitude = static_cast<float>(std::atof(val()));
         else if (k == "--radius") {
             a.radius = static_cast<float>(std::atof(val()));
             a.radiusGiven = true;
         }
-        else if (k == "--east") a.east = static_cast<float>(std::atof(val()));
-        else if (k == "--north") a.north = static_cast<float>(std::atof(val()));
+        else if (k == "--east") {
+            a.east = static_cast<float>(std::atof(val()));
+            a.startGiven = true;
+        }
+        else if (k == "--north") {
+            a.north = static_cast<float>(std::atof(val()));
+            a.startGiven = true;
+        }
         else if (k == "--pass-east") a.passEast = static_cast<float>(std::atof(val()));
         else if (k == "--pass-north") a.passNorth = static_cast<float>(std::atof(val()));
         else if (k == "--walk-ahead") a.walkAhead = static_cast<float>(std::atof(val()));
@@ -172,9 +187,23 @@ int main(int argc, char** argv) {
     if (!check(strata_create(&desc, &engine), "cannot start the renderer")) return 1;
     std::printf("Strata %s on %s\n", strata_version_string(), strata_gpu_description(engine));
 
+    // The start every run can come back to with R, and where this one begins: the saved spot, if there is one, no
+    // start option was given, and the map has a tile there.
     const double startEast = manifest.startEast + a.east, startNorth = manifest.startNorth + a.north;
-    const ponderosa::TileKey origin{static_cast<int>(std::floor(startEast / manifest.tileSize)),
-                                static_cast<int>(std::floor(startNorth / manifest.tileSize))};
+    const bool continuing = !a.headless && !a.startGiven && saved.hasSpot &&
+        manifest.has({static_cast<int>(std::floor((manifest.startEast + saved.spotEast) / manifest.tileSize)),
+                      static_cast<int>(std::floor((manifest.startNorth + saved.spotNorth) / manifest.tileSize))});
+    const double beginEast = continuing ? manifest.startEast + saved.spotEast : startEast;
+    const double beginNorth = continuing ? manifest.startNorth + saved.spotNorth : startNorth;
+    const float startYaw = a.yaw, startPitch = a.pitch;  // what R faces
+    if (continuing) {
+        a.yaw = saved.spotYaw;
+        a.pitch = saved.spotPitch;
+        a.fly = saved.spotFlying;
+        a.altitude = saved.spotAltitude;
+    }
+    const ponderosa::TileKey origin{static_cast<int>(std::floor(beginEast / manifest.tileSize)),
+                                static_cast<int>(std::floor(beginNorth / manifest.tileSize))};
     ponderosa::StreamConfig config;
     config.loadRadius = a.radius;
     config.unloadRadius = a.radius + 200;
@@ -183,8 +212,8 @@ int main(int argc, char** argv) {
     });
 
     ponderosa::Walker walker;
-    walker.x = static_cast<float>(startEast - origin.ix * static_cast<double>(manifest.tileSize));
-    walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - startNorth);
+    walker.x = static_cast<float>(beginEast - origin.ix * static_cast<double>(manifest.tileSize));
+    walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - beginNorth);
     walker.yawDeg = a.yaw;
     walker.pitchDeg = a.pitch;
     ponderosa::Overview overview;
@@ -354,7 +383,9 @@ int main(int argc, char** argv) {
 
     std::puts("H shows the controls");
     bool running = ok;
-    const float startX = walker.x, startZ = walker.z;
+    // R goes to the start point, which is not where a continued run began.
+    const float startX = static_cast<float>(startEast - origin.ix * static_cast<double>(manifest.tileSize));
+    const float startZ = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - startNorth);
     auto changeSpeed = [&](int notches) {
         const float before = flying ? flySpeed : walkSpeed;
         if (flying) flySpeed = ponderosa::stepSpeed(flySpeed, notches, ponderosa::kMinFlySpeed, ponderosa::kMaxFlySpeed);
@@ -446,8 +477,8 @@ int main(int argc, char** argv) {
                     startUndoLeft = 3;
                     walker.x = startX;
                     walker.z = startZ;
-                    walker.yawDeg = a.yaw;
-                    walker.pitchDeg = a.pitch;
+                    walker.yawDeg = startYaw;
+                    walker.pitchDeg = startPitch;
                     flying = false;
                     walker.hop = walker.hopSpeed = 0;
                     walker.eyeY = stream.groundAt(startX, startZ) + ponderosa::kEyeHeight;
@@ -524,7 +555,15 @@ int main(int argc, char** argv) {
             running = false;
         if (stream.loads() != loadsBefore) sinceLoad = 0;
     }
-    saveSettings({flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook});
+    ponderosa::Settings ending{flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook};
+    ending.hasSpot = true;
+    ending.spotEast = static_cast<float>(origin.ix * static_cast<double>(manifest.tileSize) + walker.x - manifest.startEast);
+    ending.spotNorth = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z - manifest.startNorth);
+    ending.spotYaw = walker.yawDeg;
+    ending.spotPitch = walker.pitchDeg;
+    ending.spotFlying = flying;
+    ending.spotAltitude = std::max(1.0f, walker.eyeY - stream.groundAt(walker.x, walker.z));
+    saveSettings(ending);
     strata_destroy(engine);
     return 0;
 }

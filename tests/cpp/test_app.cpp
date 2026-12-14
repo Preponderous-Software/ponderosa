@@ -181,6 +181,22 @@ static void testWalking() {
             const ponderosa::Settings bad = ponderosa::parseSettings("fly_speed 99999\nfov banana\nmystery 3\nview_radius -5\n");
             CHECK(bad.flySpeed == ponderosa::kMaxFlySpeed && bad.fov == 70 && bad.viewRadius == ponderosa::kMinViewRadius);
             CHECK(ponderosa::parseSettings("").flySpeed == 20);
+            // Where the last run ended: kept with the view, absent from old files, and never half a position.
+            CHECK(!back.hasSpot && ponderosa::formatSettings(chosen).find("last_") == std::string::npos);
+            CHECK(!ponderosa::parseSettings("fly_speed 30\npanel 0\n").hasSpot);
+            chosen.hasSpot = true;
+            chosen.spotEast = -1234.5f;
+            chosen.spotNorth = 987.6f;
+            chosen.spotYaw = 271.5f;
+            chosen.spotPitch = -12.5f;
+            chosen.spotFlying = true;
+            chosen.spotAltitude = 85;
+            const ponderosa::Settings kept = ponderosa::parseSettings(ponderosa::formatSettings(chosen));
+            CHECK(kept.hasSpot && std::fabs(kept.spotEast + 1234.5f) < 0.06f && std::fabs(kept.spotNorth - 987.6f) < 0.06f);
+            CHECK(kept.spotYaw == 271.5f && kept.spotPitch == -12.5f && kept.spotFlying && kept.spotAltitude == 85 && kept.fov == 95);
+            CHECK(!ponderosa::parseSettings("last_east 5\n").hasSpot && !ponderosa::parseSettings("last_east 5\nlast_north x\n").hasSpot);
+            CHECK(ponderosa::parseSettings("last_east 1e30\nlast_north -1e30\nlast_pitch 400\n").spotEast == ponderosa::kMaxSpotOffset);
+            CHECK(ponderosa::parseSettings("last_east 1\nlast_north 2\nlast_pitch 400\n").spotPitch == 89.0f);
         }
         CHECK(ponderosa::frameStep(0.016f) == 0.016f && ponderosa::frameStep(0.2f) == 0.2f && ponderosa::frameStep(3.0f) == 0.25f);
         CHECK(std::string(ponderosa::compass(0)) == "N" && std::string(ponderosa::compass(359)) == "N");

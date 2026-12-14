@@ -51,7 +51,13 @@ constexpr const char* kHelpText =
 struct Settings {
     float flySpeed = 20, walkSpeed = 1.4f, viewRadius = 700, sensitivity = 0.15f, fov = 70;
     bool panel = true, invertLook = false;
+    // Where the last run ended: metres east and north of the map's start point, and the view. hasSpot is false for a
+    // file that has none, and then the viewer starts where it always did.
+    bool hasSpot = false, spotFlying = false;
+    float spotEast = 0, spotNorth = 0, spotYaw = 40, spotPitch = 0, spotAltitude = 60;
 };
+
+constexpr float kMaxSpotOffset = 200000.0f;  // metres: far past any map, so a typo cannot overflow later sums
 
 // One "name value" a line. Anything unknown or unreadable keeps its default, and values are held to their ranges, so
 // a hand-edited or older file cannot leave the viewer in a bad state.
@@ -60,6 +66,7 @@ inline Settings parseSettings(const std::string& text) {
     std::istringstream lines(text);
     std::string name;
     float value;
+    bool haveEast = false, haveNorth = false;
     while (lines >> name) {
         if (!(lines >> value)) {
             lines.clear();
@@ -67,6 +74,8 @@ inline Settings parseSettings(const std::string& text) {
             continue;
         }
         if (!std::isfinite(value)) continue;
+        if (name == "last_east") { s.spotEast = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); haveEast = true; continue; }
+        if (name == "last_north") { s.spotNorth = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); haveNorth = true; continue; }
         if (name == "fly_speed") s.flySpeed = std::clamp(value, kMinFlySpeed, kMaxFlySpeed);
         else if (name == "walk_speed") s.walkSpeed = std::clamp(value, kMinWalkSpeed, kMaxWalkSpeed);
         else if (name == "view_radius") s.viewRadius = std::clamp(value, kMinViewRadius, kMaxViewRadius);
@@ -74,15 +83,24 @@ inline Settings parseSettings(const std::string& text) {
         else if (name == "fov") s.fov = std::clamp(value, kMinFov, kMaxFov);
         else if (name == "panel") s.panel = value != 0;
         else if (name == "invert_look") s.invertLook = value != 0;
+        else if (name == "last_yaw") s.spotYaw = std::fmod(value, 360.0f);
+        else if (name == "last_pitch") s.spotPitch = std::clamp(value, -89.0f, 89.0f);
+        else if (name == "last_flying") s.spotFlying = value != 0;
+        else if (name == "last_altitude") s.spotAltitude = std::clamp(value, 1.0f, 400.0f);
     }
+    s.hasSpot = haveEast && haveNorth;  // half a position is no position
     return s;
 }
 
 inline std::string formatSettings(const Settings& s) {
-    char text[200];
-    std::snprintf(text, sizeof text, "fly_speed %.2f\nwalk_speed %.2f\nview_radius %.0f\nsensitivity %.3f\nfov %.0f\npanel %d\ninvert_look %d\n",
-                  static_cast<double>(s.flySpeed), static_cast<double>(s.walkSpeed), static_cast<double>(s.viewRadius),
-                  static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0);
+    char text[400];
+    int n = std::snprintf(text, sizeof text, "fly_speed %.2f\nwalk_speed %.2f\nview_radius %.0f\nsensitivity %.3f\nfov %.0f\npanel %d\ninvert_look %d\n",
+                          static_cast<double>(s.flySpeed), static_cast<double>(s.walkSpeed), static_cast<double>(s.viewRadius),
+                          static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0);
+    if (s.hasSpot)
+        std::snprintf(text + n, sizeof text - static_cast<size_t>(n), "last_east %.1f\nlast_north %.1f\nlast_yaw %.1f\nlast_pitch %.1f\nlast_flying %d\nlast_altitude %.0f\n",
+                      static_cast<double>(s.spotEast), static_cast<double>(s.spotNorth), static_cast<double>(s.spotYaw),
+                      static_cast<double>(s.spotPitch), s.spotFlying ? 1 : 0, static_cast<double>(s.spotAltitude));
     return text;
 }
 
