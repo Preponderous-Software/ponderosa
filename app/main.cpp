@@ -665,8 +665,8 @@ int main(int argc, char** argv) {
         if (hover >= 0) {
             const std::string name = std::to_string(hover + 1) + "  " + mapPlaces[static_cast<size_t>(hover)].name;
             const float tw = static_cast<float>(name.size()) * kGlyph + 16, th = kGlyph + 12;
-            // At a fixed spot along the bottom of the map, so it never hides the crowded pins it names.
-            const float tx = lay.x + 4, ty = lay.y + lay.h - th - 4;
+            // At a fixed spot along the top of the map, so it never hides the crowded pins it names.
+            const float tx = lay.x + 4, ty = lay.y + 4;
             const StrataRect strip{tx, ty, tw, th, {0, 0, 0, 0.88f}};
             if (!check(strata_submit_rects(engine, &strip, 1), "big map name strip") || !writeLines(tx + 8, ty + 6, name, gold)) return false;
         }
