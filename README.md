@@ -61,14 +61,14 @@ Press **H** in the window to see the controls at any time.
 | Space | Jump. In the air, Space climbs. |
 | F | Fly, or land on the ground outside any building |
 | E or Space, Q or Ctrl | Climb and descend while flying |
-| R | Back to where you started |
+| R | Back to where you started. R again straight away goes back to where you were |
 | 1, 2, 3, 4 | Jump to dawn, noon, dusk or night |
 | `[` and `]` | Move the time of day |
 | P | Save a screenshot |
-| M | Show or hide the minimap in the corner (remembered) |
+| M | Show or hide the minimap in the corner (remembered). Shift+M, or a click on the minimap, opens the map large, where a click on a spot or on a numbered landmark takes you there, on foot and facing as you were. Esc or M closes it |
 | B | Save this spot as a bookmark (up to 20, named Bookmark 1, 2, ...) |
 | Tab | Hide the status panel |
-| Backspace | Put every setting back to its default |
+| Backspace | Put every setting back to its default. Press it again straight away to undo |
 | Esc | Free the mouse. A click takes it back, and Esc again quits. |
 
 Flying stops at the edge of the overview, up to 400 m above the ground, and you can only land where there are tiles.
