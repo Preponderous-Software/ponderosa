@@ -126,4 +126,35 @@ inline StartLayout startLayout(int width, int height, const WorldBox& box) {
     return l;
 }
 
+// The corner minimap: a square of this many pixels showing this many metres across, centred on the player.
+constexpr float kMinimapMetres = 3000;
+inline float minimapSize(int width, int height) {
+    return std::clamp(std::floor(static_cast<float>(std::min(width, height)) * 0.25f / 4) * 4, 120.0f, 220.0f);
+}
+
+// The map around (east, north), as a view `size` pixels square. Its centre is held to a grid of whole cells, so the
+// land does not shimmer as the player walks; the caller draws the player at their true place on it.
+inline MapView minimapView(float x, float y, float size, double east, double north, float cell) {
+    const float scale = size / kMinimapMetres;
+    const double grid = static_cast<double>(cell / scale);
+    MapView v;
+    v.x = x;
+    v.y = y;
+    v.w = v.h = size;
+    v.scale = scale;
+    v.west = std::round(east / grid) * grid - kMinimapMetres / 2;
+    v.north = std::round(north / grid) * grid + kMinimapMetres / 2;
+    return v;
+}
+
+// A heading arrow of small squares from (cx, cy), yaw 0 up the screen and 90 to the right: a tail, a shaft and a head.
+inline std::vector<MapCell> headingArrow(float cx, float cy, float yawDeg) {
+    const float yaw = yawDeg * 3.14159265f / 180.0f, dx = std::sin(yaw), dy = -std::cos(yaw);
+    std::vector<MapCell> out;
+    out.push_back({cx - 3, cy - 3, 6, 6, 255, 40, 40});
+    for (int i = 1; i <= 4; ++i) out.push_back({cx + dx * static_cast<float>(i) * 4 - 1.5f, cy + dy * static_cast<float>(i) * 4 - 1.5f, 3, 3, 255, 40, 40});
+    out.push_back({cx + dx * 20 - 2.5f, cy + dy * 20 - 2.5f, 5, 5, 255, 255, 255});
+    return out;
+}
+
 }  // namespace ponderosa

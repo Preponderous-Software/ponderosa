@@ -41,7 +41,7 @@ constexpr const char* kHelpText =
     "E Q Ctrl   fly up / down\n"
     "[ ]        time of day\n"
     "R          to start (again: undo)\n"
-    "P          screenshot\n"
+    "P M        screenshot / minimap\n"
     "Tab        status panel on / off\n"
     "Backspace  reset (again to undo)\n"
     "H          hide this help\n"
@@ -50,7 +50,7 @@ constexpr const char* kHelpText =
 // What is kept from one run to the next.
 struct Settings {
     float flySpeed = 20, walkSpeed = 1.4f, viewRadius = 700, sensitivity = 0.15f, fov = 70;
-    bool panel = true, invertLook = false;
+    bool panel = true, invertLook = false, minimap = true;
     // Where the last run ended: metres east and north of the map's start point, and the view. hasSpot is false for a
     // file that has none, and then the viewer starts where it always did.
     bool hasSpot = false, spotFlying = false;
@@ -83,6 +83,7 @@ inline Settings parseSettings(const std::string& text) {
         else if (name == "fov") s.fov = std::clamp(value, kMinFov, kMaxFov);
         else if (name == "panel") s.panel = value != 0;
         else if (name == "invert_look") s.invertLook = value != 0;
+        else if (name == "minimap") s.minimap = value != 0;
         else if (name == "last_yaw") s.spotYaw = std::fmod(value, 360.0f);
         else if (name == "last_pitch") s.spotPitch = std::clamp(value, -89.0f, 89.0f);
         else if (name == "last_flying") s.spotFlying = value != 0;
@@ -94,9 +95,9 @@ inline Settings parseSettings(const std::string& text) {
 
 inline std::string formatSettings(const Settings& s) {
     char text[400];
-    int n = std::snprintf(text, sizeof text, "fly_speed %.2f\nwalk_speed %.2f\nview_radius %.0f\nsensitivity %.3f\nfov %.0f\npanel %d\ninvert_look %d\n",
+    int n = std::snprintf(text, sizeof text, "fly_speed %.2f\nwalk_speed %.2f\nview_radius %.0f\nsensitivity %.3f\nfov %.0f\npanel %d\ninvert_look %d\nminimap %d\n",
                           static_cast<double>(s.flySpeed), static_cast<double>(s.walkSpeed), static_cast<double>(s.viewRadius),
-                          static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0);
+                          static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0, s.minimap ? 1 : 0);
     if (s.hasSpot)
         std::snprintf(text + n, sizeof text - static_cast<size_t>(n), "last_east %.1f\nlast_north %.1f\nlast_yaw %.1f\nlast_pitch %.1f\nlast_flying %d\nlast_altitude %.0f\n",
                       static_cast<double>(s.spotEast), static_cast<double>(s.spotNorth), static_cast<double>(s.spotYaw),
