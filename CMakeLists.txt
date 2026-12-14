@@ -20,6 +20,15 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/strata.ref" _strata_ref)
 string(STRIP "${_strata_ref}" _strata_ref)
 option(PONDEROSA_WITH_WINDOW "Build Strata's SDL3 window surface (interactive viewer)" ON)
 
+# The browser build: Emscripten, Strata's WebGL 2 backend and its web kit, which owns the context, so no SDL.
+if(EMSCRIPTEN)
+  set(PONDEROSA_WITH_WINDOW OFF CACHE BOOL "" FORCE)
+  add_compile_options(-fwasm-exceptions)
+  add_link_options(-fwasm-exceptions -sALLOW_MEMORY_GROWTH=1)
+  set(STRATA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(STRATA_WITH_SIM OFF CACHE BOOL "" FORCE)
+endif()
+
 include(FetchContent)
 set(STRATA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(STRATA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
@@ -42,6 +51,29 @@ FetchContent_MakeAvailable(streetkit)
 add_library(ponderosa_tiles INTERFACE)
 target_include_directories(ponderosa_tiles INTERFACE app)
 target_link_libraries(ponderosa_tiles INTERFACE streetkit::streetkit)
+
+if(EMSCRIPTEN)
+  add_executable(ponderosa-web app/web_main.cpp)
+  target_link_libraries(ponderosa-web PRIVATE ponderosa_tiles strata::static)
+  target_include_directories(ponderosa-web PRIVATE "${strata_SOURCE_DIR}/web/kit")
+  target_compile_options(ponderosa-web PRIVATE -Wall -Wextra -Wno-unused-function)
+  set_target_properties(ponderosa-web PROPERTIES OUTPUT_NAME ponderosa SUFFIX ".js")
+  # The kit's exports (Strata's web/kit/build-kit.sh), plus this page's. wasmBinary is in the incoming
+  # list so that the bytes the loading shell fetched are not downloaded a second time.
+  set(_incoming "ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile")
+  string(APPEND _incoming ",monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun")
+  string(APPEND _incoming ",preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm")
+  string(APPEND _incoming ",websocket,wasmBinary")
+  set(_exports "_malloc,_free,_sk_init,_sk_restore,_sk_kit_version,_sk_resize,_sk_set_quality,_sk_set_camera,_sk_set_sun")
+  string(APPEND _exports ",_sk_view_proj,_sk_stats,_sk_frame")
+  string(APPEND _exports ",_pon_start,_pon_tile,_pon_step,_pon_toggle_fly,_pon_set_radius,_pon_status,_pon_jump,_pon_go_to_start")
+  target_link_options(ponderosa-web PRIVATE
+    -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sENVIRONMENT=web -sMODULARIZE=1 -sEXPORT_NAME=createPonderosa
+    -sSTACK_SIZE=1MB -sINITIAL_MEMORY=96MB
+    "-sEXPORTED_FUNCTIONS=${_exports}" "-sINCOMING_MODULE_JS_API=${_incoming}"
+    -sEXPORTED_RUNTIME_METHODS=HEAPF32,HEAP32,HEAPU8,stringToNewUTF8,UTF8ToString)
+  return()  # The viewer and tests below run natively; web/smoke tests the page.
+endif()
 
 add_executable(ponderosa app/main.cpp)
 target_link_libraries(ponderosa PRIVATE ponderosa_tiles strata::static)

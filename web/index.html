@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ponderosa</title>
+<meta name="description" content="Walk or fly through Fort Collins, Colorado, in 3D, built from open map and elevation data.">
+<style>
+  :root {
+    --bg: #101820; --panel: rgba(16, 24, 32, 0.84); --line: #41586b; --text: #f2f5f7; --accent: #f2b84b;
+    --sk-loader-bg: var(--bg); --sk-loader-fg: var(--text); --sk-loader-panel: var(--panel); --sk-loader-accent: var(--accent);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+    font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-user-select: none; user-select: none; }
+  canvas#view { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; outline: none; background: #000; cursor: grab; }
+  #brand, #status, #help { position: absolute; left: 8px; background: var(--panel); border-radius: 10px; padding: 6px 10px; }
+  #brand { top: 8px; font-weight: 800; }
+  #status { top: 52px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre; pointer-events: none; }
+  #help { bottom: 8px; font-size: 12px; max-width: calc(100% - 16px); }
+  #note { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: var(--panel); border-radius: 10px; padding: 6px 12px; display: none; }
+  body.no-status #status { display: none; }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="A 3D view of Fort Collins"></canvas>
+<div id="brand">Ponderosa</div>
+<pre id="status" aria-live="off">Loading</pre>
+<div id="note" role="status"></div>
+<div id="help">Click to look around with the mouse. W A S D move, Shift runs, Space jumps, F flies (E up, Q down), R returns to the start, Tab hides this panel.</div>
+<noscript><p style="position:fixed;inset:auto 16px 16px;margin:0;padding:14px;background:#111;color:#fff;border-radius:12px">Ponderosa needs JavaScript. Turn it on for this site, then reload.</p></noscript>
+<script src="strata-loader.js"></script>
+<script src="strata-kit.js"></script>
+<script src="page.js"></script>
+</body>
+</html>
