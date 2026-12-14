@@ -101,7 +101,11 @@ bool parse(int argc, char** argv, Args& a) {
             return false;
         }
     }
-    return a.width > 0 && a.height > 0;
+    if (a.width <= 0 || a.height <= 0) {
+        std::fprintf(stderr, "ponderosa: --width and --height take a whole number of pixels above 0\n");
+        return false;
+    }
+    return true;
 }
 
 // %APPDATA%/ponderosa, or the XDG config folder. Outside the program's own folder, so a rebuild cannot lose it.
@@ -211,7 +215,7 @@ int main(int argc, char** argv) {
     bool flying = a.fly, hud = a.hud || (!a.headless && saved.panel);
     float flySpeed = saved.flySpeed, walkSpeed = saved.walkSpeed, sensitivity = saved.sensitivity, fov = saved.fov, zoom = 1, fps = 60;
     bool invertLook = saved.invertLook;
-    bool helpOpen = !a.headless, helpAtStart = helpOpen, mouseHeld = false;
+    bool helpOpen = !a.headless, helpAtStart = helpOpen, mouseHeld = false, hurrying = false;
     std::string note;  // a passing message: what just happened, or why it did not
     float noteLeft = 0;
     auto say = [&](const std::string& text) {
@@ -248,7 +252,10 @@ int main(int argc, char** argv) {
                 return false;
         }
         if (!hud) return true;
-        const ponderosa::HudState state{flying, flying ? flySpeed : walkSpeed, stream.viewRadius(),
+        // Shift's speed while it is held and the player is moving, the cruising speed otherwise.
+        const float cruise = flying ? flySpeed : walkSpeed;
+        const float shown = hurrying ? cruise * (flying ? streetkit::kFlyFastSpeed / streetkit::kFlySpeed : streetkit::kRunSpeed / streetkit::kWalkSpeed) : cruise;
+        const ponderosa::HudState state{flying, shown, stream.viewRadius(),
                                         walker.eyeY + walker.hop - stream.groundAt(walker.x, walker.z), walker.yawDeg, fps, stream.tileCount(), stream.waiting(), light.time_of_day};
         const std::string text = ponderosa::hudText(state);
         const float white[4] = {1, 1, 1, 1};
@@ -387,13 +394,17 @@ int main(int argc, char** argv) {
                 if (e.scancode == kPageUp) changeSpeed(1);
                 else if (e.scancode == kPageDown) changeSpeed(-1);
                 else if (e.scancode == kComma || e.scancode == kPeriod) {
+                    const float before = sensitivity;
                     sensitivity = ponderosa::stepSpeed(sensitivity, e.scancode == kPeriod ? 1 : -1, ponderosa::kMinSensitivity, ponderosa::kMaxSensitivity);
                     char text[40];
                     std::snprintf(text, sizeof text, "Mouse sensitivity %.2f", static_cast<double>(sensitivity));
-                    say(text);
+                    if (sensitivity == before) say(e.scancode == kPeriod ? "That is the most sensitive" : "That is the least sensitive");
+                    else say(text);
                 } else if (e.scancode == k9 || e.scancode == k0) {
+                    const float before = fov;
                     fov = ponderosa::stepFov(fov, e.scancode == k0 ? 1 : -1);
-                    say("Field of view " + std::to_string(static_cast<int>(fov)));
+                    if (fov == before) say(e.scancode == k0 ? "That is the widest view" : "That is the narrowest view");
+                    else say("Field of view " + std::to_string(static_cast<int>(fov)));
                 } else if (e.scancode == kMinus) changeView(-1);
                 else if (e.scancode == kEquals) changeView(1);
                 if (e.repeat) break;
@@ -488,7 +499,9 @@ int main(int argc, char** argv) {
         if (!flying && held[kSpace]) walker.jump();
         const float ahead = (held[kW] ? 1.0f : 0.0f) - (held[kS] ? 1.0f : 0.0f), right = (held[kD] ? 1.0f : 0.0f) - (held[kA] ? 1.0f : 0.0f);
         const float rise = (held[kE] || held[kSpace] ? 1.0f : 0.0f) - (held[kQ] || held[kLeftCtrl] || held[kRightCtrl] ? 1.0f : 0.0f);
-        stepWalker(ahead, right, held[225] || held[229], dt, rise);
+        const bool shift = held[225] || held[229];
+        hurrying = shift && (ahead != 0 || right != 0 || (flying && rise != 0));
+        stepWalker(ahead, right, shift, dt, rise);
         if (noteLeft <= 0 && flying && rise > 0 && walker.eyeY - stream.groundAt(walker.x, walker.z) >= ponderosa::kFlyCeiling - 0.5f) {
             say("Highest you can fly: " + std::to_string(static_cast<int>(ponderosa::kFlyCeiling)) + " m above the ground");
         }
