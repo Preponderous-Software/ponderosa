@@ -12,6 +12,7 @@
 #include "ponderosa.h"
 #include "settings.h"
 #include "start_map.h"
+#include "street_index.h"
 #include "streaming.h"
 #include "tile.h"
 #include "walker.h"
@@ -36,6 +37,37 @@ static std::vector<TileKey> grid(int across) {
 }
 
 static bool has(const std::vector<TileKey>& v, TileKey k) { return std::find(v.begin(), v.end(), k) != v.end(); }
+
+static void testStreetSearch() {
+    streetkit::Streets streets;
+    streets.addName(0, "Mountain Ave");
+    streets.addName(1, "Mulberry St");
+    streets.addName(2, "Old Mountain Rd");
+    streets.addName(3, "");
+    streets.roads.push_back({0, {0, 0, 100, 0}});            // 100 m long: its middle is at 50, 0
+    streets.roads.push_back({0, {0, 500, 0, 700, 100, 700}}); // 300 m, and longer: its middle is 150 m along
+    streets.roads.push_back({1, {1000, 1000, 1000, 1100}});
+    streets.roads.push_back({2, {5, 5, 9, 9}});
+    streets.roads.push_back({3, {1, 1, 2, 2}});               // no name: not offered
+    streets.roads.push_back({7, {1, 1, 2, 2}});               // a name that does not exist: not offered
+    streets.roads.push_back({1, {3, 3}});                     // too short to be a road
+    const std::vector<ponderosa::StreetSpot> spots = ponderosa::streetSpots(streets);
+    CHECK(spots.size() == 3 && spots[0].name == "Mountain Ave" && spots[1].name == "Mulberry St" && spots[2].name == "Old Mountain Rd");
+    CHECK(std::fabs(spots[0].east - 0) < 1e-9 && std::fabs(spots[0].north - 650) < 1e-9);  // the longer piece, halfway along
+    CHECK(std::fabs(spots[1].east - 1000) < 1e-9 && std::fabs(spots[1].north - 1050) < 1e-9);
+    CHECK(ponderosa::streetSpots(streetkit::Streets{}).empty());
+    // Matching: case does not matter, every word must be in the name, and names that start with it come first.
+    CHECK(ponderosa::matchStreets(spots, "", 10).empty() && ponderosa::matchStreets(spots, "   ", 10).empty());
+    const std::vector<size_t> m = ponderosa::matchStreets(spots, "MOUNT", 10);
+    CHECK(m.size() == 2 && m[0] == 0 && m[1] == 2);
+    CHECK(ponderosa::matchStreets(spots, "m", 10) == std::vector<size_t>({0, 1, 2}));  // two start with M, the third only has one inside
+    CHECK(ponderosa::matchStreets(spots, "m", 2) == std::vector<size_t>({0, 1}));
+    CHECK(ponderosa::matchStreets(spots, "o", 10) == std::vector<size_t>({2, 0}));  // starts with O first, then has one inside
+    CHECK(ponderosa::matchStreets(spots, "old rd", 10) == std::vector<size_t>{2});
+    CHECK(ponderosa::matchStreets(spots, "mountain zzz", 10).empty() && ponderosa::matchStreets(spots, "nothing", 10).empty());
+    const std::vector<size_t> inner = ponderosa::matchStreets(spots, "ntain", 10);
+    CHECK(inner.size() == 2);
+}
 
 static void testTimePresets() {
     CHECK(std::string(ponderosa::timePreset(1).name) == "Dawn" && std::string(ponderosa::timePreset(4).name) == "Night");
@@ -469,6 +501,7 @@ static void testFiles() {
 int main() {
     testStreaming();
     testLandmarks();
+    testStreetSearch();
     testTimePresets();
     testStartMap();
     testWalking();

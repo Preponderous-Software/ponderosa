@@ -33,6 +33,11 @@ the download carries as `tiles/start-landmarks.csv`; start options such as `--ea
 `--headless --start-screen --screenshot FILE` renders it without a window, `--east`/`--north` standing in for where the
 last run ended and `--start-pick N` for the chosen row.
 
+Street search: when the tiles carry street names, **/** opens a search on the start screen. Type part of a name, **Up**
+and **Down** choose among the matches (pinned on the map), **Enter** starts at the middle of that street, **Esc** goes back.
+Names are street names only. The stock build has none (the map data is stripped of names), so the search is offered only
+for tiles built after `uv run ponderosa names` has fetched the public road names.
+
 Bookmarks (**B** while walking) are listed under the landmarks, in blue on the map. Choose one and press **Enter** to go there
 facing the way it was saved, or **Delete** to remove it. They live in the settings file as `markN_east`, `markN_north` and
 `markN_yaw` (metres from the map's start point, and the heading); a file without them reads as before.
