@@ -43,7 +43,7 @@ constexpr const char* kHelpText =
     "R          back to the start\n"
     "P          screenshot\n"
     "Tab        status panel on / off\n"
-    "Backspace  default settings\n"
+    "Backspace  reset (again to undo)\n"
     "H          hide this help\n"
     "Esc        free mouse (2x: quit)";
 
