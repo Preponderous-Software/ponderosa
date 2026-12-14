@@ -1,0 +1,32 @@
+# The large map (Shift+M): clicking a landmark or a spot goes there, Esc and M close it.
+# args: --east 0 --north 0
+0 expect panel help
+10 key shift+m
+10 expect panel bigmap
+10 expect mouse_held false
+20 key esc
+20 expect panel none
+# Click landmark 3 on the large map: go there and close the map.
+30 key shift+m
+30 expect panel bigmap
+40 click place 3
+40 expect panel none
+40 expect nearest_place 3
+40 expect nearest_place_m < 70
+40 expect status ~ Lincoln Center
+40 expect mouse_held true
+# A click on a spot with no landmark goes there too.
+50 key shift+m
+60 click map 0.5 0.5
+60 expect panel none
+60 expect status ~ Went where you clicked
+60 expect from_start_m > 20
+# Clicking off the map keeps it open and says so.
+70 key shift+m
+80 click 2 2
+80 expect panel bigmap
+80 expect status ~ That is off the map
+# M closes it (the minimap stays as it was).
+90 key m
+90 expect panel none
+90 expect minimap true

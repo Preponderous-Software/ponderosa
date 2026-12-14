@@ -1,0 +1,18 @@
+# 1 to 4 set the time of day: dawn, noon, dusk, night.
+# args: --east 0 --north 0
+0 key 1
+0 expect time 0.27
+0 expect status ~ Dawn
+10 key 2
+10 expect time 0.5
+10 expect status ~ Noon
+20 key 3
+20 expect time 0.73
+20 expect status ~ Dusk
+30 key 4
+30 expect time 0
+30 expect status ~ Night
+# [ and ] slide it.
+40 down rbracket
+100 up rbracket
+100 expect time near 0.05 0.01

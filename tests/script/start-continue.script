@@ -1,0 +1,10 @@
+# With a saved spot, the first row is "Continue where you left off" and Enter keeps the player there.
+0 expect screen start
+0 expect rows ~ Continue where you left off
+0 expect picked 0
+10 key enter
+10 expect screen play
+10 expect status ~ Continuing where you left off
+10 expect east near 120 1
+10 expect north near -80 1
+10 expect yaw near 200 1

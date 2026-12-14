@@ -131,6 +131,11 @@ LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe ./build/app/ponderosa --headless
 
 `--pass-east` and `--pass-north` move straight through everything and fail if no tile unloaded.
 
+Scripted input: `ponderosa --script FILE` plays key presses and clicks into the real event loop with no window, checks
+`expect` lines and prints the final state as JSON, so the start screen, street search, bookmarks, the large map, Places,
+the guided walk and the undo windows are tested as a player uses them. `ctest --test-dir build/app` runs the scripts in
+`tests/script/`; the format is in [docs/scripted-input.md](docs/scripted-input.md).
+
 ## How the tiles work
 
 - **The grid is global.** A tile is a 500 m square of UTM zone 13N, named by `floor(east / 500)` and

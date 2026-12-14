@@ -1,0 +1,16 @@
+# Bookmarks from an earlier run are on the start screen, after the landmarks, named for the street; Enter goes there
+# facing the way it was saved, and Delete removes one.
+# tiles: street
+0 expect screen start
+0 expect bookmarks 2
+0 expect rows ~ Bookmark 1 near Test Street
+0 expect rows ~ Bookmark 2 near Linden Street
+0 expect row_count 8
+# Choose Bookmark 2 (the last row) and start there.
+10 key up
+10 expect picked_label Bookmark 2 near Linden Street
+20 key enter
+20 expect screen play
+20 expect status ~ Starting at Bookmark 2
+20 expect yaw near 270 1
+20 expect street Linden Street

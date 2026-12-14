@@ -1,0 +1,11 @@
+# Delete on the start screen removes the chosen bookmark, and says when the row is not one.
+# tiles: street
+0 key delete
+0 expect status ~ Only a bookmark can be deleted
+0 expect bookmarks 2
+10 key up
+10 key delete
+10 expect bookmarks 1
+10 expect status ~ Deleted Bookmark 2
+10 expect rows !~ Bookmark 2
+10 expect rows ~ Bookmark 1 near Test Street

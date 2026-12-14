@@ -1,0 +1,6 @@
+# A run starts with the minimap off when the settings say so, and M brings it back.
+# args: --east 0 --north 0
+0 expect minimap false
+10 key m
+10 expect minimap true
+10 expect settings ~ minimap 1

@@ -1,0 +1,9 @@
+# The search starts empty, and characters that are not part of a name (!, ?) are ignored.
+# tiles: street
+0 key slash
+0 expect picked_label ~ Type part of a street name
+0 type !?
+0 expect picked_label ~ Type part of a street name
+0 expect rows !~ Street
+10 type 1
+10 expect rows No street matches

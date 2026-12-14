@@ -1,0 +1,16 @@
+# M turns the corner minimap off and on, and what is kept for the next run says so.
+# args: --east 0 --north 0
+0 expect minimap true
+0 expect settings ~ minimap 1
+10 key m
+10 expect minimap false
+10 expect status ~ Minimap hidden
+10 expect settings ~ minimap 0
+20 key m
+20 expect minimap true
+20 expect status ~ Minimap on
+20 expect settings ~ minimap 1
+# Shift+M is the large map, not the minimap.
+30 key shift+m
+30 expect panel bigmap
+30 expect minimap true

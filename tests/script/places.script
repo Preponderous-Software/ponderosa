@@ -1,0 +1,47 @@
+# The Places panel (G): the arrow keys, Enter, a number key, and Esc.
+# args: --east 0 --north 0
+0 expect panel help
+0 expect place_count 5
+10 key g
+10 expect panel places
+10 expect place_sel 0
+10 expect mouse_held false
+20 key down
+20 key down
+20 expect place_sel 2
+30 key up
+30 expect place_sel 1
+# Enter goes to the highlighted one.
+40 key enter
+40 expect panel none
+40 expect nearest_place 2
+40 expect nearest_place_m < 70
+40 expect status ~ At Museum of Contemporary Art
+40 expect mouse_held true
+# A number key goes straight to that landmark.
+50 key g
+60 key 1
+60 expect panel none
+60 expect nearest_place 1
+60 expect status ~ At Poudre River Public Library
+70 key g
+80 key 5
+80 expect nearest_place 5
+80 expect status ~ At Library Park
+# A number past the last landmark does nothing: the panel stays.
+90 key g
+100 key 9
+100 expect panel places
+# G and Esc close it without going anywhere.
+110 key g
+110 expect panel none
+120 key g
+130 key esc
+130 expect panel none
+130 expect nearest_place 5
+# Nothing moves under the panel.
+140 key g
+140 down w
+200 expect nearest_place_m < 70
+200 up w
+210 key esc
