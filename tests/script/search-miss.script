@@ -1,5 +1,5 @@
 # Street search with no match says so, goes nowhere on Enter, and Esc goes back to the start screen's list.
-# tiles: street
+# tiles: named
 0 key slash
 0 type zzz
 0 expect rows No street matches

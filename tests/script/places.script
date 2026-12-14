@@ -1,4 +1,5 @@
 # The Places panel (G): the arrow keys, Enter, a number key, and Esc.
+# tiles: named
 # args: --east 0 --north 0
 0 expect panel help
 0 expect place_count 5

@@ -1,20 +1,15 @@
-# The start screen: it is up first, the list starts on the usual start, and Enter starts there.
+# The start screen on the tiles `ponderosa build` writes (no landmarks, no street names): the usual start is the one row.
 0 expect screen start
 0 expect searching false
-0 expect rows ~ Old Town (the usual start)
+0 expect row_count 1
+0 expect rows Old Town (the usual start)
 0 expect picked 0
-# The tiles built here carry no street names, so / does nothing (street search has its own scripts).
+# Without street names, / does nothing.
 10 key slash
 10 expect searching false
-# Down and Up move the choice and wrap; hovering nothing changes it.
+# Down wraps on one row; Enter starts there.
 20 key down
-20 expect picked 1
-30 key up
-30 key up
-30 expect picked > 1
-40 key down
-40 expect picked 0
-# Enter starts at the chosen row.
+20 expect picked 0
 50 key enter
 50 expect screen play
 50 expect status ~ Starting at Old Town

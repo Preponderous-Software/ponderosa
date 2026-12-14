@@ -1,4 +1,5 @@
 # Going to the walk's next stop moves the walk on, and says so.
+# tiles: named
 # args: --east 0 --north 0
 0 key t
 0 expect walk_stop 0

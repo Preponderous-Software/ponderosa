@@ -1,5 +1,5 @@
 # Street search: / on the start screen, type part of a name, Enter starts on that street facing along it.
-# tiles: street
+# tiles: named
 0 expect screen start
 0 key slash
 0 expect searching true

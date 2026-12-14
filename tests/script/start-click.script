@@ -1,4 +1,5 @@
 # The start screen's map and list take clicks and hovering.
+# tiles: named
 0 expect screen start
 # Hovering a row of the list chooses it (the mouse is over the list).
 10 click row 1

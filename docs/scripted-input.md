@@ -59,7 +59,7 @@ The scripts in `tests/script/` run under `ctest` against `build/tiles` (`script_
 script set up its run:
 
 - `# args: --east 0 --north 0` adds program options.
-- `# tiles: street` runs on a copy of the tiles whose manifest also names three streets and gives them roads
-  (`tests/script/street_tiles.cmake`), because the small tile set the CI builds has no street names, and street
-  search and "Bookmark N near STREET" need them.
+- `# tiles: named` runs on a copy of the tiles that also has the start screen's landmarks (`data/start-landmarks.csv`) and whose manifest names three streets and gives them roads
+  (`tests/script/named_tiles.cmake`), because the small tile set `ponderosa build` writes has neither, and the Places panel,
+  guided walk, large-map landmarks, street search and "Bookmark N near STREET" need them.
 - `NAME.settings` beside `NAME.script` is passed as `--settings`.

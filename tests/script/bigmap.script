@@ -1,4 +1,5 @@
 # The large map (Shift+M): clicking a landmark or a spot goes there, Esc and M close it.
+# tiles: named
 # args: --east 0 --north 0
 0 expect panel help
 10 key shift+m

@@ -113,11 +113,12 @@ endforeach()
 # Scripted input (docs/scripted-input.md): each tests/script/NAME.script plays keys and clicks into the real event loop and
 # checks the state. NAME.settings, if there, is the settings file it starts from (otherwise the defaults). Header comments
 # in a script choose the rest: `# args: --east 0 --north 0` adds program options (these start in play, not on the start
-# screen) and `# tiles: street` runs on a copy of the tiles with street names (street_tiles.cmake).
-set(STREET_TILES ${CMAKE_CURRENT_BINARY_DIR}/street-tiles)
-add_test(NAME script_street_tiles
-  COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/build/tiles -DDST=${STREET_TILES} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/script/street_tiles.cmake)
-set_tests_properties(script_street_tiles PROPERTIES FIXTURES_SETUP street_tiles)
+# screen) and `# tiles: named` runs on a copy of the tiles with the start screen's landmarks and three named streets added
+# (named_tiles.cmake), which the tiles `ponderosa build` writes lack.
+set(NAMED_TILES ${CMAKE_CURRENT_BINARY_DIR}/named-tiles)
+add_test(NAME script_named_tiles
+  COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/build/tiles -DDST=${NAMED_TILES} -DLANDMARKS=${CMAKE_CURRENT_SOURCE_DIR}/data/start-landmarks.csv -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/script/named_tiles.cmake)
+set_tests_properties(script_named_tiles PROPERTIES FIXTURES_SETUP named_tiles)
 file(GLOB _scripts CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/script/*.script)
 foreach(_script ${_scripts})
   get_filename_component(_name ${_script} NAME_WE)
@@ -129,20 +130,20 @@ foreach(_script ${_scripts})
   file(STRINGS ${_script} _header REGEX "^# (args|tiles):")
   set(_args)
   set(_tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles)
-  set(_street_tiles FALSE)
+  set(_named_tiles FALSE)
   foreach(_line ${_header})
     if(_line MATCHES "^# args: *(.*)$")
       separate_arguments(_more UNIX_COMMAND "${CMAKE_MATCH_1}")
       list(APPEND _args ${_more})
-    elseif(_line MATCHES "^# tiles: *street")
-      set(_tiles ${STREET_TILES})
-      set(_street_tiles TRUE)
+    elseif(_line MATCHES "^# tiles: *named")
+      set(_tiles ${NAMED_TILES})
+      set(_named_tiles TRUE)
     endif()
   endforeach()
   add_test(NAME script_${_name}
     COMMAND $<TARGET_FILE:ponderosa> --script ${_script} ${_settings_args} --width 640 --height 360 --tiles ${_tiles} ${_args})
   set_tests_properties(script_${_name} PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
-  if(_street_tiles)
-    set_tests_properties(script_${_name} PROPERTIES FIXTURES_REQUIRED street_tiles)
+  if(_named_tiles)
+    set_tests_properties(script_${_name} PROPERTIES FIXTURES_REQUIRED named_tiles)
   endif()
 endforeach()

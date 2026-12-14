@@ -1,6 +1,6 @@
 # Bookmarks from an earlier run are on the start screen, after the landmarks, named for the street; Enter goes there
 # facing the way it was saved, and Delete removes one.
-# tiles: street
+# tiles: named
 0 expect screen start
 0 expect bookmarks 2
 0 expect rows ~ Bookmark 1 near Test Street

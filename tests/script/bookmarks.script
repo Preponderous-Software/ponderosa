@@ -1,5 +1,5 @@
 # B saves a bookmark where the player stands, named for the street, and the start screen lists it.
-# tiles: street
+# tiles: named
 # args: --east 0 --north 0
 0 expect bookmarks 0
 0 expect settings !~ mark1

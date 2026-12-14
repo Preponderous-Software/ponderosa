@@ -1,6 +1,7 @@
-# Makes a copy of a tile folder with a few street names and roads added to its manifest, for the scripts that need
-# street search or bookmarks named for a street (the tiles the CI builds carry no street names).
-#   cmake -DSRC=build/tiles -DDST=build/app/street-tiles -P street_tiles.cmake
+# Makes a copy of a tile folder with the start screen's landmarks (data/start-landmarks.csv) and a few street names and
+# roads added, for the scripts that need landmarks, street search or bookmarks named for a street (the tiles `ponderosa
+# build` writes carry neither).
+#   cmake -DSRC=build/tiles -DDST=build/app/named-tiles -DLANDMARKS=data/start-landmarks.csv -P named_tiles.cmake
 # The tiles are linked, not copied. Roads are UTM metres (east north pairs) around the map's usual start point
 # (493560.2 4492992.3 for Old Town): Test Street runs east-west through it, Linden Street north-south 140 m east of it,
 # and Linden Court is a short east-west street 290 m south.
@@ -20,6 +21,9 @@ foreach(_f ${_files})
   endif()
   file(CREATE_LINK ${_f} ${DST}/${_n} SYMBOLIC)
 endforeach()
+if(LANDMARKS)
+  file(COPY ${LANDMARKS} DESTINATION ${DST})
+endif()
 file(READ ${SRC}/manifest.txt _manifest)
 string(APPEND _manifest
   "street 0 Test Street\n"

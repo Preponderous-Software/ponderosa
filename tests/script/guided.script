@@ -1,4 +1,5 @@
 # The guided walk: T starts it and skips to the next stop, Shift+T stops it.
+# tiles: named
 # args: --east 0 --north 0
 0 expect walk_active false
 0 key shift+t
