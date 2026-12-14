@@ -51,8 +51,9 @@ Press **H** in the window to see the controls at any time.
 Flying stops at the edge of the overview, up to 400 m above the ground, and you can only land where there are tiles.
 A longer view costs frames, and the panel in the corner shows the frame rate as you change it.
 
-Speed, view, sensitivity, field of view and the panel are remembered between runs, in `%APPDATA%\ponderosa\settings.txt` on Windows
-(`~/.config/ponderosa/settings.txt` elsewhere). `ponderosa --help` lists the command-line
+Speed, view, sensitivity, field of view, the panel and whether the mouse is inverted are remembered between runs, in
+`%APPDATA%\ponderosa\settings.txt` on Windows (`$XDG_CONFIG_HOME/ponderosa/settings.txt`, else
+`~/.config/ponderosa/settings.txt`, elsewhere). `ponderosa --help` lists the command-line
 options.
 
 ## Building it
@@ -112,7 +113,7 @@ LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe ./build/app/ponderosa --headless
   on load. Precision stays the same wherever the tile is, which is what a state-sized map needs from 32-bit floats.
 - **No seams.** Neighbours share their edge samples, and each height grid has one extra row all round so normals match
   across the edge. A feature belongs to the tile holding its centre, and may overhang into the next tile.
-- **Streaming is a pure function.** `app/streaming.h` takes the position and what is loaded, and returns what to load
+- **Streaming is a pure function.** streetkit's `streaming.h` takes the position and what is loaded, and returns what to load
   and unload. A tile loads within the load radius, stays until 200 m beyond it, and the budget keeps Strata under its
   limit of 256 meshes at four meshes a tile.
 - **Terrain is a static mesh per tile**, not `strata_set_terrain`, because Strata holds one terrain tile at a time.
