@@ -236,7 +236,7 @@ int main(int argc, char** argv) {
         if (noteLeft > 0 && !writeLines((static_cast<float>(w) - static_cast<float>(note.size()) * kGlyph) / 2, static_cast<float>(h) - 48, note, yellow))
             return false;
         if (!a.headless && !mouseHeld) {
-            const std::string freed = "Click to look around. Esc again quits.";
+            const std::string freed = helpOpen ? "Click to look around. Esc closes the help." : "Click to look around. Esc again quits.";
             const float room = helpOpen ? static_cast<float>(w) - 33 * kGlyph - 24 : static_cast<float>(w);  // clear of the help panel
             if (!writeLines(std::max(8.0f, (room - static_cast<float>(freed.size()) * kGlyph) / 2), 7 * kLineGap + 34, freed, yellow)) return false;
         }
@@ -397,7 +397,8 @@ int main(int argc, char** argv) {
                     helpOpen = helpAtStart = false;  // it has done its job, and H brings it back
                 }
                 if (e.scancode == kEscape) {
-                    if (mouseHeld) holdMouse(false);
+                    if (helpOpen) helpOpen = helpAtStart = false;  // close what is on top first
+                    else if (mouseHeld) holdMouse(false);
                     else running = false;
                 } else if (e.scancode == kI) {
                     invertLook = !invertLook;
