@@ -39,7 +39,7 @@ def test_the_zip_holds_the_program_the_docs_and_the_listed_tiles(tmp_path):
         names = z.namelist()
         assert names == ["ponderosa/ponderosa.exe", "ponderosa/README.txt", "ponderosa/LICENSE.txt",
                          "ponderosa/NOTICE.txt", "ponderosa/tiles/manifest.txt", "ponderosa/tiles/overview.bin",
-                         "ponderosa/tiles/1_2.tile", "ponderosa/tiles/1_3.tile"]
+                         "ponderosa/tiles/1_2.tile", "ponderosa/tiles/1_3.tile", "ponderosa/tiles/start-landmarks.csv"]
         assert all(i.date_time == package_zip.STAMP for i in z.infolist())
         assert z.getinfo("ponderosa/ponderosa.exe").external_attr >> 16 == 0o755
     assert not out.with_name("out.zip.part").exists()

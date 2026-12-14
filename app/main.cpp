@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "landmarks.h"
 #include "ponderosa.h"
 #include "settings.h"
 #include "tile_stream.h"
@@ -146,6 +147,22 @@ void saveSettings(const ponderosa::Settings& s) {
     std::ofstream(path) << ponderosa::formatSettings(s);
 }
 
+// The landmarks file beside the tiles (see data/start-landmarks.csv), as UTM metres for the manifest's zone. Missing is fine.
+std::vector<ponderosa::Landmark> loadLandmarks(const std::string& tilesDir) {
+    std::ifstream in(tilesDir + "/start-landmarks.csv");
+    std::ostringstream text;
+    text << in.rdbuf();
+    std::ifstream manifest(tilesDir + "/manifest.txt");
+    std::string word;
+    int epsg = 0;
+    for (std::string line; std::getline(manifest, line);) {
+        std::istringstream words(line);
+        if (words >> word && word == "epsg") words >> epsg;
+    }
+    const int zone = ponderosa::utmZoneOfEpsg(epsg);
+    return zone == 0 ? std::vector<ponderosa::Landmark>{} : ponderosa::landmarksFromCsv(text.str(), zone);
+}
+
 bool check(StrataStatus s, const char* what) {
     if (s == STRATA_OK) return true;
     std::fprintf(stderr, "ponderosa: %s: %s (%s)\n", what, strata_status_string(s), strata_last_error());
@@ -211,6 +228,8 @@ int main(int argc, char** argv) {
         return streetkit::loadTile(manifest.path(k), t, why) ? streetkit::TileFetch::Ready : streetkit::TileFetch::Failed;
     });
 
+    const std::vector<ponderosa::Landmark> landmarks = loadLandmarks(manifest.dir);
+    if (!landmarks.empty()) std::printf("%zu landmarks\n", landmarks.size());
     ponderosa::Walker walker;
     walker.x = static_cast<float>(beginEast - origin.ix * static_cast<double>(manifest.tileSize));
     walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - beginNorth);

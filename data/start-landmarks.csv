@@ -1,0 +1,18 @@
+# Not streetkit's data/landmarks.csv (places with history sentences, read by the map build): this file only feeds the start screen.
+# Public landmarks inside the tiled area: name, latitude, longitude (WGS84), kind, source.
+# Names and positions come from OpenStreetMap (c) contributors, ODbL.
+# Name and kind only: nothing here is a description. Keep to public places (squares, parks, campuses, museums, libraries).
+name,lat,lon,kind,source
+Colorado State University,40.56892,-105.09156,campus,OpenStreetMap
+Canvas Stadium,40.56954,-105.08890,stadium,OpenStreetMap
+Poudre River Public Library,40.58495,-105.07260,library,OpenStreetMap
+Fort Collins Museum of Discovery,40.59342,-105.07813,museum,OpenStreetMap
+Museum of Contemporary Art,40.58531,-105.07759,museum,OpenStreetMap
+Lincoln Center,40.58244,-105.08346,theatre,OpenStreetMap
+Fort Collins City Hall,40.58985,-105.08196,civic,OpenStreetMap
+Library Park,40.58482,-105.07315,park,OpenStreetMap
+Old Fort Collins Heritage Park,40.59272,-105.07388,park,OpenStreetMap
+City Park,40.58379,-105.10414,park,OpenStreetMap
+Lee Martinez Park,40.59501,-105.08143,park,OpenStreetMap
+Edora Park,40.56476,-105.04927,park,OpenStreetMap
+Front Range Community College,40.52153,-105.09314,campus,OpenStreetMap
