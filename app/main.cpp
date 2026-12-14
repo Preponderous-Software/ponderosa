@@ -300,7 +300,7 @@ int main(int argc, char** argv) {
         int number;  // the key that picks it, or 0
         bool here;   // Continue: the player is already standing there
         int bookmark = 0;  // the number of a bookmark row, or 0
-        float yaw = 0;     // the way a bookmark faces
+        float yaw = 0;     // the way a bookmark faces, or the way a street runs
         bool none = false; // a note in the street search where a street would be: it goes nowhere
         bool inert() const { return here || none; }
     };
@@ -339,7 +339,7 @@ int main(int argc, char** argv) {
     auto searchRows = [&]() {
         rows.clear();
         for (size_t i : ponderosa::matchStreets(streetSpots, query, 400)) {
-            if (rows.size() < 60 && hasTileAt(streetSpots[i].east, streetSpots[i].north)) rows.push_back({streetSpots[i].name, streetSpots[i].east, streetSpots[i].north, 0, false});
+            if (rows.size() < 60 && hasTileAt(streetSpots[i].east, streetSpots[i].north)) rows.push_back({streetSpots[i].name, streetSpots[i].east, streetSpots[i].north, 0, false, 0, streetSpots[i].yawDeg});
         }
         if (rows.empty()) {
             StartRow note{query.empty() ? "Type part of a street name" : "No street matches", 0, 0, 0, false};
@@ -393,7 +393,7 @@ int main(int argc, char** argv) {
             startScreen = false;
             say("Continuing where you left off");
         } else {
-            startAt(r.east, r.north, "Starting at " + r.label, r.bookmark ? r.yaw : startYaw);
+            startAt(r.east, r.north, "Starting at " + r.label, r.bookmark || searching ? r.yaw : startYaw);  // a street: facing along it
         }
     };
     auto fitText = [&](const std::string& text, int chars) {

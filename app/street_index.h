@@ -18,6 +18,7 @@ namespace ponderosa {
 struct StreetSpot {
     std::string name;
     double east = 0, north = 0;  // a point on the street, as UTM metres
+    float yawDeg = 0;            // the way the street runs there: 0 north, 90 east (or the opposite way)
 };
 
 namespace street_detail {
@@ -28,13 +29,14 @@ inline double polylineLength(const std::vector<double>& en) {
     return total;
 }
 
-// The point halfway along a polyline, by distance.
-inline void midpoint(const std::vector<double>& en, double& east, double& north) {
+// The point halfway along a polyline, by distance, and the heading of the piece it is on.
+inline void midpoint(const std::vector<double>& en, double& east, double& north, float& yawDeg) {
     double half = polylineLength(en) / 2;
     east = en[0];
     north = en[1];
     for (size_t i = 0; i + 3 < en.size(); i += 2) {
         const double d = std::hypot(en[i + 2] - en[i], en[i + 3] - en[i + 1]);
+        if (d > 0) yawDeg = static_cast<float>(std::atan2(en[i + 2] - en[i], en[i + 3] - en[i + 1]) * 180.0 / 3.14159265358979323846);
         if (d >= half && d > 0) {
             east = en[i] + (en[i + 2] - en[i]) * half / d;
             north = en[i + 1] + (en[i + 3] - en[i + 1]) * half / d;
@@ -66,12 +68,12 @@ inline std::vector<StreetSpot> streetSpots(const streetkit::Streets& streets) {
         size_t at = 0;
         while (at < out.size() && out[at].name != name) ++at;
         if (at == out.size()) {
-            out.push_back({name, 0, 0});
+            out.push_back({name, 0, 0, 0});
             longest.push_back(-1);
         }
         if (length > longest[at]) {
             longest[at] = length;
-            street_detail::midpoint(road.en, out[at].east, out[at].north);
+            street_detail::midpoint(road.en, out[at].east, out[at].north, out[at].yawDeg);
         }
     }
     std::sort(out.begin(), out.end(), [](const StreetSpot& a, const StreetSpot& b) { return a.name < b.name; });
