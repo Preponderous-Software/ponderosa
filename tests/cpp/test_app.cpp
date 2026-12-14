@@ -8,6 +8,7 @@
 
 #include <fstream>
 #include <sstream>
+#include "big_map.h"
 #include "landmarks.h"
 #include "ponderosa.h"
 #include "settings.h"
@@ -499,7 +500,50 @@ static void testFiles() {
     }
 }
 
+static void testBigMap() {
+    // A 4 km x 2 km city, fitted whole into an 800 x 600 window below the title and above the name line.
+    const ponderosa::WorldBox box{500000, 4500000, 4000, 2000};
+    const ponderosa::MapView v = ponderosa::bigMapView(800, 600, box);
+    CHECK(v.x >= 0 && v.y >= 40 && v.x + v.w <= 800 && v.y + v.h <= 520);
+    CHECK(std::fabs(v.w / v.h - 2.0f) < 1e-3f);  // the shape of the city is kept
+    // A click converts to the world position under it, and back.
+    const std::vector<ponderosa::MapPlace> places = {{"Library", 501000, 4499000}, {"Park", 503500, 4501500}};
+    const ponderosa::MapTarget c = ponderosa::mapClick(v, places, v.toX(502000), v.toY(4499500));
+    CHECK(c.ok && c.place < 0 && std::fabs(c.east - 502000) < 0.5 && std::fabs(c.north - 4499500) < 0.5);
+    CHECK(ponderosa::mapClick(v, places, v.x + 1, v.y + 1).ok);
+    // A click off the city does nothing.
+    CHECK(!ponderosa::mapClick(v, places, v.x - 5, v.y + 10).ok && !ponderosa::mapClick(v, places, v.x + v.w + 5, v.y + 10).ok);
+    CHECK(!ponderosa::mapClick(v, places, 400, 5).ok);  // the title line
+    // A click on a pin goes to the landmark itself, not to where the pixel is; the nearer pin wins.
+    const ponderosa::MapTarget p = ponderosa::mapClick(v, places, v.toX(501000) + 4, v.toY(4499000) - 3);
+    CHECK(p.ok && p.place == 0 && p.east == 501000 && p.north == 4499000);
+    CHECK(ponderosa::mapClick(v, places, v.toX(503500), v.toY(4501500)).place == 1);
+    CHECK(ponderosa::placeAt(v, places, v.toX(501000) + 40, v.toY(4499000)) == -1);  // too far from any pin
+    CHECK(ponderosa::placeAt(v, {}, 100, 100) == -1);
+    // A small window still gives a map, not nothing.
+    const ponderosa::MapView tiny = ponderosa::bigMapView(60, 90, box);
+    CHECK(tiny.w > 0 && tiny.h > 0);
+}
+
+static void testUndoWindow() {
+    ponderosa::UndoWindow u;
+    CHECK(!u.open());  // nothing to undo before the first press
+    u.arm();
+    CHECK(u.open());
+    u.tick(ponderosa::kUndoSeconds - 0.5f);
+    CHECK(u.open());  // straight away
+    u.tick(1.0f);
+    CHECK(!u.open());  // too late: the second press starts afresh
+    u.arm();
+    u.close();
+    CHECK(!u.open());  // the second press spends it, so a third does not undo again
+    u.tick(1.0f);
+    CHECK(!u.open());
+}
+
 int main() {
+    testBigMap();
+    testUndoWindow();
     testStreaming();
     testLandmarks();
     testStreetSearch();

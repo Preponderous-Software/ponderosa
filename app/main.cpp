@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "big_map.h"
 #include "landmarks.h"
 #include "ponderosa.h"
 #include "settings.h"
@@ -354,6 +355,8 @@ int main(int argc, char** argv) {
         rows.push_back({m.name, m.east, m.north, number <= 9 ? number : 0, false});
     }
     const size_t landmarkEnd = rows.size();
+    std::vector<ponderosa::MapPlace> mapPlaces;  // the landmarks of the start screen, for the large map in play
+    for (size_t i = firstLandmark; i < landmarkEnd; ++i) mapPlaces.push_back({rows[i].label, rows[i].east, rows[i].north});
     std::vector<ponderosa::Bookmark> bookmarks = a.headless ? std::vector<ponderosa::Bookmark>{} : saved.bookmarks;
     // The bookmarks come after the landmarks, and are cut again whenever one is saved or deleted.
     auto bookmarkRows = [&]() {
@@ -408,20 +411,25 @@ int main(int argc, char** argv) {
         const int fit = startPlan.listRows(), count = static_cast<int>(rows.size());
         return std::clamp(picked - fit / 2, 0, std::max(0, count - fit));  // keeps the chosen row in view
     };
-    auto startAt = [&](double east, double north, const std::string& what, float yaw) {
-        if (!hasTileAt(east, north)) {
-            say("There is no map there");
-            return;
-        }
+    // Stands the player on the ground at a spot, facing a way. False when no tile is there.
+    auto placeWalker = [&](double east, double north, float yaw, float pitch) -> bool {
+        if (!hasTileAt(east, north)) return false;
         walker.x = static_cast<float>(east - origin.ix * static_cast<double>(manifest.tileSize));
         walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - north);
         stream.update(walker.x, walker.z, 1000);
         for (float r = 0; r < 60 && stream.solids().inside(walker.x, walker.z); r += 1.0f) walker.x += 1.0f;
         walker.yawDeg = yaw;
-        walker.pitchDeg = startPitch;
+        walker.pitchDeg = pitch;
         walker.eyeY = stream.groundAt(walker.x, walker.z) + ponderosa::kEyeHeight;
         walker.hop = walker.hopSpeed = 0;
         flying = false;
+        return true;
+    };
+    auto startAt = [&](double east, double north, const std::string& what, float yaw) {
+        if (!placeWalker(east, north, yaw, startPitch)) {
+            say("There is no map there");
+            return;
+        }
         startScreen = false;
         say(what);
     };
@@ -549,7 +557,53 @@ int main(int argc, char** argv) {
         const StrataText north8{view.x + size / 2 - 4, view.y + 3, 8, STRATA_TEXT_SHADOW, {1, 1, 1, 1}, "N"};
         return check(strata_submit_text(engine, &north8, 1), "minimap north");
     };
+    // ---- The large map (Shift+M, or a click on the minimap): the start screen's map, with the player on it. ----
+    bool bigMap = false, mapMouseWas = false;
+    std::vector<StrataRect> bigRects;
+    std::pair<int, int> bigFor{-1, -1};
+    auto bigView = [&]() { return ponderosa::bigMapView(w, h, ponderosa::overviewBox(overview)); };
+    auto drawBigMap = [&]() -> bool {
+        const ponderosa::MapView view = bigView();
+        if (bigFor != std::make_pair(w, h)) {
+            bigFor = {w, h};
+            bigRects.clear();
+            for (const auto& c : ponderosa::mapCells(overview, view, 4)) bigRects.push_back({c.x, c.y, c.w, c.h, {linear(c.r), linear(c.g), linear(c.b), 1}});
+        }
+        const StrataRect background{0, 0, static_cast<float>(w), static_cast<float>(h), {0.01f, 0.012f, 0.02f, 1}};
+        if (!check(strata_submit_rects(engine, &background, 1), "big map background") ||
+            !check(strata_submit_rects(engine, bigRects.data(), static_cast<int32_t>(bigRects.size())), "big map"))
+            return false;
+        const double east = origin.ix * static_cast<double>(manifest.tileSize) + walker.x;
+        const double north = (origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z;
+        const int hover = ponderosa::placeAt(view, mapPlaces, mouseX, mouseY);
+        std::vector<StrataRect> shapes;
+        for (size_t i = 0; i < mapPlaces.size(); ++i) {
+            const float px = view.toX(mapPlaces[i].east), py = view.toY(mapPlaces[i].north), half = static_cast<int>(i) == hover ? 6.0f : 5.0f;
+            shapes.push_back({px - half - 2, py - half - 2, 2 * half + 4, 2 * half + 4, {0.02f, 0.02f, 0.02f, 1}});
+            const bool lit = static_cast<int>(i) == hover;
+            shapes.push_back({px - half, py - half, 2 * half, 2 * half, {lit ? 1.0f : 0.9f, lit ? 0.95f : 0.55f, lit ? 0.4f : 0.1f, 1}});
+        }
+        for (const auto& c : ponderosa::headingArrow(view.toX(east), view.toY(north), walker.yawDeg))
+            shapes.push_back({c.x, c.y, c.w, c.h, {linear(c.r), linear(c.g), linear(c.b), 1}});
+        if (!check(strata_submit_rects(engine, shapes.data(), static_cast<int32_t>(shapes.size())), "big map marks")) return false;
+        const float white[4] = {1, 1, 1, 1}, gold[4] = {1, 0.85f, 0.35f, 1}, yellow[4] = {1, 0.9f, 0.5f, 1};
+        const std::string title = "Click a spot to go there. Esc or M closes the map";
+        if (!writeLines((static_cast<float>(w) - static_cast<float>(title.size()) * kGlyph) / 2, 10, title, white)) return false;
+        std::vector<std::string> numbers;
+        std::vector<StrataText> labels;
+        for (size_t i = 0; i < mapPlaces.size(); ++i) numbers.push_back(std::to_string(i + 1));
+        for (size_t i = 0; i < mapPlaces.size(); ++i)
+            labels.push_back({view.toX(mapPlaces[i].east) + 8, view.toY(mapPlaces[i].north) - 14, 12, STRATA_TEXT_SHADOW, {gold[0], gold[1], gold[2], 1}, numbers[i].c_str()});
+        if (!labels.empty() && !check(strata_submit_text(engine, labels.data(), static_cast<int32_t>(labels.size())), "big map numbers")) return false;
+        if (hover >= 0) {
+            const std::string name = std::to_string(hover + 1) + "  " + mapPlaces[static_cast<size_t>(hover)].name;
+            if (!writeLines((static_cast<float>(w) - static_cast<float>(name.size()) * kGlyph) / 2, static_cast<float>(h) - 70, name, gold)) return false;
+        }
+        if (noteLeft > 0 && !writeLines((static_cast<float>(w) - static_cast<float>(note.size()) * kGlyph) / 2, static_cast<float>(h) - 44, note, yellow)) return false;
+        return true;
+    };
     auto overlay = [&]() -> bool {
+        if (bigMap) return drawBigMap();
         const float yellow[4] = {1, 0.9f, 0.5f, 1};
         if (noteLeft > 0 && !writeLines((static_cast<float>(w) - static_cast<float>(note.size()) * kGlyph) / 2, static_cast<float>(h) - 48, note, yellow))
             return false;
@@ -704,6 +758,21 @@ int main(int argc, char** argv) {
     };
     auto holdMouse = [&](bool hold) { mouseHeld = check(strata_set_relative_mouse_mode(engine, hold ? 1 : 0), "mouse look") && hold; };
     holdMouse(!startScreen);
+    // The large map needs the cursor, so it takes the mouse and gives it back; nothing moves while it is open.
+    auto openBigMap = [&] {
+        if (overview.empty()) {
+            say("There is no map to open");
+            return;
+        }
+        mapMouseWas = mouseHeld;
+        holdMouse(false);
+        bigMap = true;
+        helpOpen = helpAtStart = false;
+    };
+    auto closeBigMap = [&] {
+        bigMap = false;
+        if (mapMouseWas) holdMouse(true);
+    };
     // Everything kept between runs, as it stands: the view, where the player is, and the bookmarks.
     auto currentSettings = [&]() {
         ponderosa::Settings now{flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, minimap};
@@ -718,9 +787,8 @@ int main(int argc, char** argv) {
         return now;
     };
     ponderosa::Settings beforeReset;
-    float undoLeft = 0;  // seconds a second Backspace still undoes the first
+    ponderosa::UndoWindow undoSettings, undoStart;  // a second Backspace undoes the first, and a second R the first
     struct Spot { float x, z, yaw, pitch, eyeY; bool flying; } beforeStart{};
-    float startUndoLeft = 0;  // and a second R the first
     bool held[256] = {};
     int shots = 0;
     auto last = Clock::now();
@@ -782,6 +850,10 @@ int main(int argc, char** argv) {
                     if (!startScreen) holdMouse(true);
                     break;
                 }
+                if (bigMap) {
+                    if (!e.repeat && (e.scancode == kEscape || e.scancode == kM)) closeBigMap();
+                    break;
+                }
                 if (e.scancode == kPageUp) changeSpeed(1);
                 else if (e.scancode == kPageDown) changeSpeed(-1);
                 else if (e.scancode == kComma || e.scancode == kPeriod) {
@@ -810,10 +882,11 @@ int main(int argc, char** argv) {
                     invertLook = !invertLook;
                     say(invertLook ? "Mouse look inverted" : "Mouse look normal");
                 } else if (e.scancode == kBackspace) {
-                    const bool undoing = undoLeft > 0;
+                    const bool undoing = undoSettings.open();
                     if (!undoing) beforeReset = {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, minimap};
                     const ponderosa::Settings d = undoing ? beforeReset : ponderosa::Settings{};
-                    undoLeft = undoing ? 0 : 3;
+                    if (undoing) undoSettings.close();
+                    else undoSettings.arm();
                     flySpeed = d.flySpeed;
                     walkSpeed = d.walkSpeed;
                     sensitivity = d.sensitivity;
@@ -823,21 +896,23 @@ int main(int argc, char** argv) {
                     hud = d.panel;
                     stream.setLoadRadius(d.viewRadius);
                     say(undoing ? "Your settings are back" : "Settings back to the defaults: Backspace again to undo");
-                } else if (e.scancode == kR && startUndoLeft > 0) {
-                    startUndoLeft = 0;
+                } else if (e.scancode == kR && undoStart.open()) {
+                    undoStart.close();
                     walker.x = beforeStart.x;
                     walker.z = beforeStart.z;
                     walker.yawDeg = beforeStart.yaw;
                     walker.pitchDeg = beforeStart.pitch;
                     walker.eyeY = beforeStart.eyeY;
                     walker.hop = walker.hopSpeed = 0;
+                    stream.update(walker.x, walker.z, 1000);  // the spot may be far from here
                     flying = beforeStart.flying;
                     say("Back where you were");
                 } else if (e.scancode == kR) {
                     beforeStart = {walker.x, walker.z, walker.yawDeg, walker.pitchDeg, walker.eyeY, flying};
-                    startUndoLeft = 3;
+                    undoStart.arm();
                     walker.x = startX;
                     walker.z = startZ;
+                    stream.update(walker.x, walker.z, 1000);  // the start may be far from here
                     walker.yawDeg = startYaw;
                     walker.pitchDeg = startPitch;
                     flying = false;
@@ -864,8 +939,12 @@ int main(int argc, char** argv) {
                         say("Saved as Bookmark " + std::to_string(number) + ": it is on the start screen");
                     }
                 } else if (e.scancode == kM) {
-                    minimap = !minimap;
-                    say(minimap ? "Minimap on: M hides it" : "Minimap hidden: M brings it back");
+                    if (held[225] || held[229]) {
+                        openBigMap();
+                    } else {
+                        minimap = !minimap;
+                        say(minimap ? "Minimap on: M hides it, Shift+M opens it large" : "Minimap hidden: M brings it back");
+                    }
                 } else if (e.scancode == kTab) {
                     hud = !hud;
                     if (!hud) say("Panel hidden: Tab brings it back");
@@ -907,7 +986,20 @@ int main(int argc, char** argv) {
                     if (!startScreen) holdMouse(true);
                     break;
                 }
-                if (!mouseHeld) holdMouse(true);
+                if (bigMap) {
+                    if (e.button != 1) break;
+                    const ponderosa::MapTarget t = ponderosa::mapClick(bigView(), mapPlaces, e.x, e.y);
+                    if (t.ok && placeWalker(t.east, t.north, walker.yawDeg, walker.pitchDeg)) {
+                        say(t.place >= 0 ? mapPlaces[static_cast<size_t>(t.place)].name : "Went where you clicked");
+                        closeBigMap();
+                    } else {
+                        say("That is off the map");
+                    }
+                } else if (!mouseHeld && minimap && miniFor.contains(e.x, e.y)) {
+                    openBigMap();  // a click on the corner map opens it large
+                } else if (!mouseHeld) {
+                    holdMouse(true);
+                }
                 break;
             case STRATA_EVENT_MOUSE_WHEEL:
                 if (e.y != 0) changeSpeed(e.y > 0 ? 1 : -1);
@@ -933,6 +1025,11 @@ int main(int argc, char** argv) {
                     }
                     break;
                 }
+                if (bigMap) {
+                    mouseX = e.x;
+                    mouseY = e.y;
+                    break;
+                }
                 if (mouseHeld) walker.look(e.dx * sensitivity * zoom, (invertLook ? e.dy : -e.dy) * sensitivity * zoom);
                 break;
             default: break;
@@ -943,10 +1040,10 @@ int main(int argc, char** argv) {
         last = now;
         if (elapsed > 0) fps += (1.0f / elapsed - fps) * std::min(1.0f, elapsed * 2);  // about half a second of smoothing
         noteLeft -= dt;
-        undoLeft -= dt;
-        startUndoLeft -= dt;
+        undoSettings.tick(dt);
+        undoStart.tick(dt);
         zoom += ((held[kZ] ? 0.3f : 1.0f) - zoom) * std::min(1.0f, dt * 12);
-        if (startScreen) std::fill(std::begin(held), std::end(held), false);  // the keys on the start screen are not movement
+        if (startScreen || bigMap) std::fill(std::begin(held), std::end(held), false);  // the keys on the start screen are not movement
         walker.look(((held[kRight] ? 1.0f : 0.0f) - (held[kLeft] ? 1.0f : 0.0f)) * 90.0f * dt,
                     ((held[kUp] ? 1.0f : 0.0f) - (held[kDown] ? 1.0f : 0.0f)) * 60.0f * dt);
         if (!flying && held[kSpace]) walker.jump();
