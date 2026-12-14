@@ -2,6 +2,7 @@
 // `ponderosa --help` lists the options, and H in the window lists the controls.
 #include <algorithm>
 #include <chrono>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -16,6 +17,7 @@
 #include "ponderosa.h"
 #include "settings.h"
 #include "start_map.h"
+#include "street_index.h"
 #include "tile_stream.h"
 #include "streaming.h"
 #include "strata/strata.h"
@@ -31,7 +33,7 @@ double ms(Clock::time_point from) { return std::chrono::duration<double, std::mi
 constexpr int kA = 4, kD = 7, kE = 8, kF = 9, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kRightCtrl = 228, kMinus = 45, kEquals = 46, k9 = 38, k0 = 39, kComma = 54, kPeriod = 55, kTab = 43, kPageUp = 75, kPageDown = 78, kH = 11, kI = 12, kR = 21, kZ = 29, kBackspace = 42, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48,
               kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
-constexpr int kB = 5, kDelete = 76, kM = 16, kEnter = 40, kKeypadEnter = 88, k1 = 30;
+constexpr int kSlash = 56, kB = 5, kDelete = 76, kM = 16, kEnter = 40, kKeypadEnter = 88, k1 = 30;
 constexpr float kGlyph = 16, kLineGap = 22;  // HUD text, in pixels
 
 constexpr const char* kUsage =
@@ -299,6 +301,8 @@ int main(int argc, char** argv) {
         bool here;   // Continue: the player is already standing there
         int bookmark = 0;  // the number of a bookmark row, or 0
         float yaw = 0;     // the way a bookmark faces
+        bool none = false; // a note in the street search where a street would be: it goes nowhere
+        bool inert() const { return here || none; }
     };
     std::vector<StartRow> rows;
     const bool hereKnown = a.headless ? a.startScreen && (a.east != 0 || a.north != 0) : saved.hasSpot;
@@ -325,6 +329,25 @@ int main(int argc, char** argv) {
     bookmarkRows();
     bool startScreen = (a.headless ? a.startScreen : !a.startGiven) && !overview.empty() && ok;
     int picked = std::clamp(a.startPick, 0, static_cast<int>(rows.size()) - 1);
+    // Street search: / on the start screen. While it is open the list holds the streets that match what was typed, and
+    // the rows the start screen began with wait in `plainRows`.
+    const std::vector<ponderosa::StreetSpot> streetSpots = ponderosa::streetSpots(manifest.streets);
+    bool searching = false;
+    std::string query;
+    std::vector<StartRow> plainRows;
+    int plainPicked = 0;
+    auto searchRows = [&]() {
+        rows.clear();
+        for (size_t i : ponderosa::matchStreets(streetSpots, query, 400)) {
+            if (rows.size() < 60 && hasTileAt(streetSpots[i].east, streetSpots[i].north)) rows.push_back({streetSpots[i].name, streetSpots[i].east, streetSpots[i].north, 0, false});
+        }
+        if (rows.empty()) {
+            StartRow note{query.empty() ? "Type part of a street name" : "No street matches", 0, 0, 0, false};
+            note.none = true;
+            rows.push_back(note);
+        }
+        picked = 0;
+    };
     float mouseX = -1, mouseY = -1;
     ponderosa::StartLayout startPlan;
     std::vector<StrataRect> mapRects;
@@ -364,7 +387,9 @@ int main(int argc, char** argv) {
     };
     auto startRow = [&](int row) {
         const StartRow& r = rows[static_cast<size_t>(row)];
-        if (r.here) {
+        if (r.none) {
+            say("Type part of a street name");
+        } else if (r.here) {
             startScreen = false;
             say("Continuing where you left off");
         } else {
@@ -389,11 +414,11 @@ int main(int argc, char** argv) {
         const auto& map = L.map;
         // Landmarks first, so the marker for where the player was lies over them.
         for (size_t i = 0; i < rows.size(); ++i) {
-            if (rows[i].here) continue;
+            if (rows[i].inert()) continue;
             const bool chosen = static_cast<int>(i) == picked;
-            const float px = map.toX(rows[i].east), py = map.toY(rows[i].north), half = chosen ? 6.0f : (i < firstLandmark ? 5.0f : 4.0f);
+            const float px = map.toX(rows[i].east), py = map.toY(rows[i].north), half = chosen ? 6.0f : (!searching && i < firstLandmark ? 5.0f : 4.0f);
             box(px, py, half + 2, ring);
-            box(px, py, half, chosen ? hot : i < firstLandmark ? white : rows[i].bookmark ? cyan : pin);
+            box(px, py, half, chosen ? hot : searching ? pin : i < firstLandmark ? white : rows[i].bookmark ? cyan : pin);
         }
         if (hereKnown) {
             const float px = map.toX(hereEast), py = map.toY(hereNorth);
@@ -413,26 +438,30 @@ int main(int argc, char** argv) {
         const float labelW = static_cast<float>(chosenName.size() + 2) * 8;
         const float lx = std::clamp(map.toX(rows[static_cast<size_t>(picked)].east) + 12, map.x, std::max(map.x, map.x + map.w - labelW));
         const float ly = std::clamp(map.toY(rows[static_cast<size_t>(picked)].north) - 4, map.y, map.y + map.h - 12);
-        if (!rows[static_cast<size_t>(picked)].here) shapes.push_back({lx - 4, ly - 2, labelW + 8, 12, {0, 0, 0, 0.8f}});
+        if (!rows[static_cast<size_t>(picked)].inert()) shapes.push_back({lx - 4, ly - 2, labelW + 8, 12, {0, 0, 0, 0.8f}});
         if (hereKnown) shapes.push_back({map.toX(hereEast) + 12, map.toY(hereNorth) - 12, 13 * 8 + 8, 12, {0, 0, 0, 0.8f}});
         if (!check(strata_submit_rects(engine, shapes.data(), static_cast<int32_t>(shapes.size())), "start shapes")) return false;
-        if (!writeLines(10, L.titleY, "Ponderosa: where to?", white)) return false;
+        if (!writeLines(10, L.titleY, searching ? "Streets: " + query + "_" : "Ponderosa: where to?", white)) return false;
         std::vector<StrataText> labels;
         std::vector<std::string> keep;  // the labels point into these
         keep.reserve(static_cast<size_t>(shown) * 2 + 4);
         for (int i = first; i < first + shown; ++i) {
             const StartRow& r = rows[static_cast<size_t>(i)];
             std::string head = r.here ? "Enter " : r.number ? std::to_string(r.number) + "     " : "      ";
-            if (!r.here && static_cast<size_t>(i) == firstLandmark - 1) head = "S     ";
+            if (!searching && !r.here && static_cast<size_t>(i) == firstLandmark - 1) head = "S     ";
             keep.push_back(fitText(head + r.label, L.listChars()));
             labels.push_back({L.listX + 8, rowTop(i, first), L.glyph, STRATA_TEXT_SHADOW, {i == picked ? 1.0f : 0.85f, i == picked ? 1.0f : 0.88f, i == picked ? 0.7f : 0.9f, 1}, keep.back().c_str()});
         }
         keep.push_back(chosenName);
-        if (!rows[static_cast<size_t>(picked)].here) labels.push_back({lx, ly, 8, STRATA_TEXT_SHADOW, {1, 1, 1, 1}, keep.back().c_str()});
+        if (!rows[static_cast<size_t>(picked)].inert()) labels.push_back({lx, ly, 8, STRATA_TEXT_SHADOW, {1, 1, 1, 1}, keep.back().c_str()});
         keep.push_back("you were here");
         if (hereKnown) labels.push_back({map.toX(hereEast) + 16, map.toY(hereNorth) - 10, 8, STRATA_TEXT_SHADOW, {1, 0.6f, 0.6f, 1}, keep.back().c_str()});
         // The longest hint that fits at the smallest text size.
-        std::string hint = overMap ? "Click to start here" : rows[static_cast<size_t>(picked)].bookmark ? "Enter go   Up/Down choose   Delete removes this bookmark   Esc quit" : "Enter go   Up/Down choose   S Old Town   1-9 pick   click the map   Esc quit";
+        const char* more = streetSpots.empty() ? "" : "/ streets   ";
+        std::string hint = overMap ? "Click to start here"
+            : searching ? "Type a street name   Enter go   Up/Down choose   Esc back"
+            : rows[static_cast<size_t>(picked)].bookmark ? "Enter go   Up/Down choose   Delete removes this bookmark   Esc quit"
+            : std::string("Enter go   Up/Down choose   S Old Town   1-9 pick   ") + more + "click the map   Esc quit";
         if (!overMap && static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = "Enter go   S Old Town   click the map   Esc quit";
         if (!overMap && static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = "Enter go   click map   Esc quit";
         const float fg = std::min(L.footerGlyph, std::max(8.0f, std::floor((static_cast<float>(w) - 20) / static_cast<float>(hint.size()) / 4) * 4));
@@ -653,9 +682,32 @@ int main(int argc, char** argv) {
             case STRATA_EVENT_RESIZED: strata_get_drawable_size(engine, &w, &h); break;
             case STRATA_EVENT_KEY_DOWN:
                 if (e.scancode >= 0 && e.scancode < 256) held[e.scancode] = true;
+                if (startScreen && searching) {
+                    const int count = static_cast<int>(rows.size());
+                    if (e.scancode == kEscape) {
+                        searching = false;
+                        rows = plainRows;
+                        picked = plainPicked;
+                    } else if (e.scancode == kDown) picked = (picked + 1) % count;
+                    else if (e.scancode == kUp) picked = (picked + count - 1) % count;
+                    else if (e.scancode == kEnter || e.scancode == kKeypadEnter) startRow(picked);
+                    else if (e.scancode == kBackspace && !query.empty()) {
+                        query.pop_back();
+                        searchRows();
+                    }
+                    if (!startScreen) holdMouse(true);
+                    break;
+                }
                 if (startScreen) {
                     const int count = static_cast<int>(rows.size());
                     if (e.scancode == kEscape) running = false;
+                    else if (e.scancode == kSlash && !streetSpots.empty() && !e.repeat) {
+                        searching = true;
+                        plainRows = rows;
+                        plainPicked = picked;
+                        query.clear();
+                        searchRows();
+                    }
                     else if (e.scancode == kDown) picked = (picked + 1) % count;
                     else if (e.scancode == kUp) picked = (picked + count - 1) % count;
                     else if (e.scancode == kEnter || e.scancode == kKeypadEnter) startRow(picked);
@@ -779,6 +831,15 @@ int main(int argc, char** argv) {
                     }
                 }
                 break;
+            case STRATA_EVENT_TEXT_INPUT:
+                if (startScreen && searching) {
+                    for (const char* c = e.text; *c; ++c) {
+                        const unsigned char ch = static_cast<unsigned char>(*c);
+                        if ((std::isalnum(ch) || ch == ' ' || ch == '-' || ch == '\'' || ch == '.') && query.size() < 40) query += *c;
+                    }
+                    searchRows();
+                }
+                break;
             case STRATA_EVENT_KEY_UP:
                 if (e.scancode >= 0 && e.scancode < 256) held[e.scancode] = false;
                 break;
@@ -808,7 +869,7 @@ int main(int argc, char** argv) {
                     // Hovering a pin, or a row of the list, chooses it.
                     float best = 9;
                     for (size_t i = 0; i < rows.size(); ++i) {
-                        if (rows[i].here) continue;
+                        if (rows[i].inert()) continue;
                         const float d = std::hypot(L.map.toX(rows[i].east) - e.x, L.map.toY(rows[i].north) - e.y);
                         if (d < best) {
                             best = d;
