@@ -15,6 +15,7 @@
 #include "landmarks.h"
 #include "ponderosa.h"
 #include "settings.h"
+#include "start_map.h"
 #include "tile_stream.h"
 #include "streaming.h"
 #include "strata/strata.h"
@@ -30,6 +31,7 @@ double ms(Clock::time_point from) { return std::chrono::duration<double, std::mi
 constexpr int kA = 4, kD = 7, kE = 8, kF = 9, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kRightCtrl = 228, kMinus = 45, kEquals = 46, k9 = 38, k0 = 39, kComma = 54, kPeriod = 55, kTab = 43, kPageUp = 75, kPageDown = 78, kH = 11, kI = 12, kR = 21, kZ = 29, kBackspace = 42, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48,
               kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
+constexpr int kEnter = 40, kKeypadEnter = 88, k1 = 30;
 constexpr float kGlyph = 16, kLineGap = 22;  // HUD text, in pixels
 
 constexpr const char* kUsage =
@@ -50,6 +52,7 @@ constexpr const char* kUsage =
     "  --walk-ahead S     walk forward first, --run to run\n"
     "  --pass-east M --pass-north M  move in a straight line; fails if no tile unloaded\n"
     "  --bench FRAMES     time a full turn\n"
+    "  --start-screen     draw the start screen; --east/--north mark \"you were here\", --start-pick N selects a row\n"
     "\n"
     "Press H in the window for the controls.\n";
 
@@ -58,8 +61,8 @@ struct Args {
     bool fly = false;
     float altitude = 60;  // metres above the ground when --fly starts
     float time = 0.45f, yaw = 40, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
-    int width = 1280, height = 720, bench = 0;
-    bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false;  // startGiven: a flag chose where to start
+    int width = 1280, height = 720, bench = 0, startPick = 0;
+    bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false, startScreen = false;  // startGiven: a flag chose where to start
 };
 
 bool parse(int argc, char** argv, Args& a) {
@@ -69,7 +72,7 @@ bool parse(int argc, char** argv, Args& a) {
             std::fputs(kUsage, stdout);
             std::exit(0);
         }
-        const bool flag = k == "--fly" || k == "--headless" || k == "--run" || k == "--hud";
+        const bool flag = k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--start-screen";
         if (!flag && k.rfind("--", 0) == 0 && i + 1 >= argc) {
             std::fprintf(stderr, "ponderosa: %s needs a value (--help lists the options)\n", k.c_str());
             return false;
@@ -111,6 +114,8 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--headless") a.headless = true;
         else if (k == "--run") a.run = true;
         else if (k == "--hud") a.hud = true;
+        else if (k == "--start-screen") a.startScreen = true;
+        else if (k == "--start-pick") a.startPick = std::atoi(val());
         else if (k == "--screenshot") a.screenshot = val();
         else {
             std::fprintf(stderr, "ponderosa: unknown option %s (--help lists the options)\n", k.c_str());
@@ -283,6 +288,150 @@ int main(int argc, char** argv) {
             labels.push_back({x, y + static_cast<float>(i) * kLineGap, kGlyph, STRATA_TEXT_SHADOW, {color[0], color[1], color[2], color[3]}, lines[i].c_str()});
         return check(strata_submit_text(engine, labels.data(), static_cast<int32_t>(labels.size())), "text");
     };
+
+    // ---- The start screen: the whole city as a map, with the landmarks pinned on it. ----
+    struct StartRow {
+        std::string label;
+        double east, north;
+        int number;  // the key that picks it, or 0
+        bool here;   // Continue: the player is already standing there
+    };
+    std::vector<StartRow> rows;
+    const bool hereKnown = a.headless ? a.startScreen && (a.east != 0 || a.north != 0) : saved.hasSpot;
+    const double hereEast = a.headless ? startEast : manifest.startEast + saved.spotEast;
+    const double hereNorth = a.headless ? startNorth : manifest.startNorth + saved.spotNorth;
+    auto hasTileAt = [&](double e, double n) {
+        return manifest.has({static_cast<int>(std::floor(e / manifest.tileSize)), static_cast<int>(std::floor(n / manifest.tileSize))});
+    };
+    if (continuing || (a.headless && hereKnown)) rows.push_back({"Continue where you left off", hereEast, hereNorth, 0, true});
+    rows.push_back({"Old Town (the usual start)", manifest.startEast, manifest.startNorth, 0, false});
+    const size_t firstLandmark = rows.size();
+    for (const auto& m : landmarks) {
+        if (!overview.covers(m.east, m.north) || !hasTileAt(m.east, m.north)) continue;
+        const int number = static_cast<int>(rows.size() - firstLandmark) + 1;
+        rows.push_back({m.name, m.east, m.north, number <= 9 ? number : 0, false});
+    }
+    bool startScreen = (a.headless ? a.startScreen : !a.startGiven) && !overview.empty() && ok;
+    int picked = std::clamp(a.startPick, 0, static_cast<int>(rows.size()) - 1);
+    float mouseX = -1, mouseY = -1;
+    ponderosa::StartLayout startPlan;
+    std::vector<StrataRect> mapRects;
+    std::pair<int, int> mapFor{-1, -1};
+    auto linear = [](uint8_t c) { return static_cast<float>(c) / 255.0f; };  // rectangles are shown as given, not re-encoded
+    // The map cells depend on the window, so they are cut again only when it changes size.
+    auto planStart = [&]() {
+        startPlan = ponderosa::startLayout(w, h, ponderosa::overviewBox(overview));
+        if (mapFor != std::make_pair(w, h)) {
+            mapFor = {w, h};
+            mapRects.clear();
+            for (const auto& c : ponderosa::mapCells(overview, startPlan.map, 4))
+                mapRects.push_back({c.x, c.y, c.w, c.h, {linear(c.r), linear(c.g), linear(c.b), 1}});
+        }
+    };
+    auto rowTop = [&](int row, int first) { return startPlan.listY + static_cast<float>(row - first) * startPlan.gap; };
+    auto firstShown = [&]() {
+        const int fit = startPlan.listRows(), count = static_cast<int>(rows.size());
+        return std::clamp(picked - fit / 2, 0, std::max(0, count - fit));  // keeps the chosen row in view
+    };
+    auto startAt = [&](double east, double north, const std::string& what) {
+        if (!hasTileAt(east, north)) {
+            say("There is no map there");
+            return;
+        }
+        walker.x = static_cast<float>(east - origin.ix * static_cast<double>(manifest.tileSize));
+        walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - north);
+        stream.update(walker.x, walker.z, 1000);
+        for (float r = 0; r < 60 && stream.solids().inside(walker.x, walker.z); r += 1.0f) walker.x += 1.0f;
+        walker.yawDeg = startYaw;
+        walker.pitchDeg = startPitch;
+        walker.eyeY = stream.groundAt(walker.x, walker.z) + ponderosa::kEyeHeight;
+        walker.hop = walker.hopSpeed = 0;
+        flying = false;
+        startScreen = false;
+        say(what);
+    };
+    auto startRow = [&](int row) {
+        const StartRow& r = rows[static_cast<size_t>(row)];
+        if (r.here) {
+            startScreen = false;
+            say("Continuing where you left off");
+        } else {
+            startAt(r.east, r.north, "Starting at " + r.label);
+        }
+    };
+    auto fitText = [&](const std::string& text, int chars) {
+        return static_cast<int>(text.size()) <= chars ? text : text.substr(0, static_cast<size_t>(std::max(0, chars - 3))) + "...";
+    };
+    auto startOverlay = [&]() -> bool {
+        planStart();
+        const ponderosa::StartLayout& L = startPlan;
+        const float white[4] = {1, 1, 1, 1}, yellow[4] = {1, 0.9f, 0.5f, 1};
+        std::vector<StrataRect> shapes;
+        shapes.push_back({0, 0, static_cast<float>(w), static_cast<float>(h), {0.01f, 0.012f, 0.02f, 1}});
+        if (!check(strata_submit_rects(engine, shapes.data(), 1), "start background") ||
+            !check(strata_submit_rects(engine, mapRects.data(), static_cast<int32_t>(mapRects.size())), "start map"))
+            return false;
+        shapes.clear();
+        auto box = [&](float cx, float cy, float half, const float c[4]) { shapes.push_back({cx - half, cy - half, 2 * half, 2 * half, {c[0], c[1], c[2], c[3]}}); };
+        const float pin[4] = {0.9f, 0.55f, 0.1f, 1}, ring[4] = {0.02f, 0.02f, 0.02f, 1}, hot[4] = {1, 0.95f, 0.4f, 1}, red[4] = {1, 0.1f, 0.1f, 1};
+        const auto& map = L.map;
+        // Landmarks first, so the marker for where the player was lies over them.
+        for (size_t i = 0; i < rows.size(); ++i) {
+            if (rows[i].here) continue;
+            const bool chosen = static_cast<int>(i) == picked;
+            const float px = map.toX(rows[i].east), py = map.toY(rows[i].north), half = chosen ? 6.0f : (i < firstLandmark ? 5.0f : 4.0f);
+            box(px, py, half + 2, ring);
+            box(px, py, half, chosen ? hot : i < firstLandmark ? white : pin);
+        }
+        if (hereKnown) {
+            const float px = map.toX(hereEast), py = map.toY(hereNorth);
+            shapes.push_back({px - 10, py - 2, 20, 4, {red[0], red[1], red[2], 1}});
+            shapes.push_back({px - 2, py - 10, 4, 20, {red[0], red[1], red[2], 1}});
+        }
+        const bool overMap = map.contains(mouseX, mouseY);
+        if (overMap) {
+            shapes.push_back({mouseX - 8, mouseY - 1, 16, 2, {1, 1, 1, 0.9f}});
+            shapes.push_back({mouseX - 1, mouseY - 8, 2, 16, {1, 1, 1, 0.9f}});
+        }
+        // The list: a panel, and the chosen row lit.
+        shapes.push_back({L.listX, L.listY - 2, L.listW, L.listH + 4, {0.05f, 0.06f, 0.09f, 1}});
+        const int first = firstShown(), shown = std::min(static_cast<int>(rows.size()) - first, L.listRows());
+        shapes.push_back({L.listX, rowTop(picked, first) - 2, L.listW, L.gap, {0.2f, 0.25f, 0.4f, 1}});
+        const std::string chosenName = rows[static_cast<size_t>(picked)].label;
+        const float labelW = static_cast<float>(chosenName.size() + 2) * 8;
+        const float lx = std::clamp(map.toX(rows[static_cast<size_t>(picked)].east) + 12, map.x, std::max(map.x, map.x + map.w - labelW));
+        const float ly = std::clamp(map.toY(rows[static_cast<size_t>(picked)].north) - 4, map.y, map.y + map.h - 12);
+        if (!rows[static_cast<size_t>(picked)].here) shapes.push_back({lx - 4, ly - 2, labelW + 8, 12, {0, 0, 0, 0.8f}});
+        if (hereKnown) shapes.push_back({map.toX(hereEast) + 12, map.toY(hereNorth) - 12, 13 * 8 + 8, 12, {0, 0, 0, 0.8f}});
+        if (!check(strata_submit_rects(engine, shapes.data(), static_cast<int32_t>(shapes.size())), "start shapes")) return false;
+        if (!writeLines(10, L.titleY, "Ponderosa: where to?", white)) return false;
+        std::vector<StrataText> labels;
+        std::vector<std::string> keep;  // the labels point into these
+        keep.reserve(static_cast<size_t>(shown) * 2 + 4);
+        for (int i = first; i < first + shown; ++i) {
+            const StartRow& r = rows[static_cast<size_t>(i)];
+            std::string head = r.here ? "Enter " : r.number ? std::to_string(r.number) + "     " : "      ";
+            if (!r.here && static_cast<size_t>(i) == firstLandmark - 1) head = "S     ";
+            keep.push_back(fitText(head + r.label, L.listChars()));
+            labels.push_back({L.listX + 8, rowTop(i, first), L.glyph, STRATA_TEXT_SHADOW, {i == picked ? 1.0f : 0.85f, i == picked ? 1.0f : 0.88f, i == picked ? 0.7f : 0.9f, 1}, keep.back().c_str()});
+        }
+        keep.push_back(chosenName);
+        if (!rows[static_cast<size_t>(picked)].here) labels.push_back({lx, ly, 8, STRATA_TEXT_SHADOW, {1, 1, 1, 1}, keep.back().c_str()});
+        keep.push_back("you were here");
+        if (hereKnown) labels.push_back({map.toX(hereEast) + 16, map.toY(hereNorth) - 10, 8, STRATA_TEXT_SHADOW, {1, 0.6f, 0.6f, 1}, keep.back().c_str()});
+        // The longest hint that fits at the smallest text size.
+        std::string hint = overMap ? "Click to start here" : "Enter go   Up/Down choose   S Old Town   1-9 pick   click the map   Esc quit";
+        if (!overMap && static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = "Enter go   S Old Town   click the map   Esc quit";
+        if (!overMap && static_cast<float>(hint.size()) * 8 > static_cast<float>(w) - 20) hint = "Enter go   click map   Esc quit";
+        const float fg = std::min(L.footerGlyph, std::max(8.0f, std::floor((static_cast<float>(w) - 20) / static_cast<float>(hint.size()) / 4) * 4));
+        keep.push_back(hint);
+        labels.push_back({10, L.footerY, fg, STRATA_TEXT_SHADOW, {yellow[0], yellow[1], yellow[2], 1}, keep.back().c_str()});
+        if (noteLeft > 0) {
+            keep.push_back(note);
+            labels.push_back({10, L.footerY - 16, 8, STRATA_TEXT_SHADOW, {1, 0.9f, 0.5f, 1}, keep.back().c_str()});
+        }
+        return check(strata_submit_text(engine, labels.data(), static_cast<int32_t>(labels.size())), "start text");
+    };
     auto overlay = [&]() -> bool {
         const float yellow[4] = {1, 0.9f, 0.5f, 1};
         if (noteLeft > 0 && !writeLines((static_cast<float>(w) - static_cast<float>(note.size()) * kGlyph) / 2, static_cast<float>(h) - 48, note, yellow))
@@ -327,7 +476,8 @@ int main(int argc, char** argv) {
         const auto& trees = stream.trees();
         return check(strata_set_camera(engine, &c), "camera") && check(strata_set_lighting(engine, &light), "lighting") &&
                check(strata_begin_frame(engine, &fd), "begin_frame") &&
-               check(strata_submit_primitives(engine, trees.data(), static_cast<int32_t>(trees.size())), "trees") && overlay() &&
+               check(strata_submit_primitives(engine, trees.data(), static_cast<int32_t>(trees.size())), "trees") &&
+               (startScreen ? startOverlay() : overlay()) &&
                check(strata_end_frame(engine), "end_frame");
     };
     auto walkableHere = [&](float x, float z) { return stream.walkable(x, z); };
@@ -424,7 +574,7 @@ int main(int argc, char** argv) {
         else say("View " + std::to_string(static_cast<int>(radius)) + " m");
     };
     auto holdMouse = [&](bool hold) { mouseHeld = check(strata_set_relative_mouse_mode(engine, hold ? 1 : 0), "mouse look") && hold; };
-    holdMouse(true);
+    holdMouse(!startScreen);
     ponderosa::Settings beforeReset;
     float undoLeft = 0;  // seconds a second Backspace still undoes the first
     struct Spot { float x, z, yaw, pitch, eyeY; bool flying; } beforeStart{};
@@ -441,6 +591,20 @@ int main(int argc, char** argv) {
             case STRATA_EVENT_RESIZED: strata_get_drawable_size(engine, &w, &h); break;
             case STRATA_EVENT_KEY_DOWN:
                 if (e.scancode >= 0 && e.scancode < 256) held[e.scancode] = true;
+                if (startScreen) {
+                    const int count = static_cast<int>(rows.size());
+                    if (e.scancode == kEscape) running = false;
+                    else if (e.scancode == kDown) picked = (picked + 1) % count;
+                    else if (e.scancode == kUp) picked = (picked + count - 1) % count;
+                    else if (e.scancode == kEnter || e.scancode == kKeypadEnter) startRow(picked);
+                    else if (e.scancode == kS && !e.repeat) startRow(static_cast<int>(firstLandmark) - 1);
+                    else if (e.scancode >= k1 && e.scancode < k1 + 9 && !e.repeat) {
+                        const int row = static_cast<int>(firstLandmark) + (e.scancode - k1);
+                        if (row < count) startRow(row);
+                    }
+                    if (!startScreen) holdMouse(true);
+                    break;
+                }
                 if (e.scancode == kPageUp) changeSpeed(1);
                 else if (e.scancode == kPageDown) changeSpeed(-1);
                 else if (e.scancode == kComma || e.scancode == kPeriod) {
@@ -525,12 +689,44 @@ int main(int argc, char** argv) {
                 if (e.scancode >= 0 && e.scancode < 256) held[e.scancode] = false;
                 break;
             case STRATA_EVENT_MOUSE_BUTTON_DOWN:
+                if (startScreen) {
+                    if (e.button != 1) break;
+                    const ponderosa::StartLayout& L = startPlan;
+                    if (L.map.contains(e.x, e.y)) {
+                        startAt(L.map.toEast(e.x), L.map.toNorth(e.y), "Starting where you clicked");
+                    } else if (e.x >= L.listX && e.x < L.listX + L.listW) {
+                        const int first = firstShown(), row = first + static_cast<int>(std::floor((e.y - L.listY + 2) / L.gap));
+                        if (e.y >= L.listY - 2 && row >= first && row < static_cast<int>(rows.size())) startRow(row);
+                    }
+                    if (!startScreen) holdMouse(true);
+                    break;
+                }
                 if (!mouseHeld) holdMouse(true);
                 break;
             case STRATA_EVENT_MOUSE_WHEEL:
                 if (e.y != 0) changeSpeed(e.y > 0 ? 1 : -1);
                 break;
             case STRATA_EVENT_MOUSE_MOTION:
+                if (startScreen) {
+                    mouseX = e.x;
+                    mouseY = e.y;
+                    const ponderosa::StartLayout& L = startPlan;
+                    // Hovering a pin, or a row of the list, chooses it.
+                    float best = 9;
+                    for (size_t i = 0; i < rows.size(); ++i) {
+                        if (rows[i].here) continue;
+                        const float d = std::hypot(L.map.toX(rows[i].east) - e.x, L.map.toY(rows[i].north) - e.y);
+                        if (d < best) {
+                            best = d;
+                            picked = static_cast<int>(i);
+                        }
+                    }
+                    if (e.x >= L.listX && e.x < L.listX + L.listW && e.y >= L.listY - 2) {
+                        const int first = firstShown(), row = first + static_cast<int>(std::floor((e.y - L.listY + 2) / L.gap));
+                        if (row >= first && row < std::min(static_cast<int>(rows.size()), first + L.listRows())) picked = row;
+                    }
+                    break;
+                }
                 if (mouseHeld) walker.look(e.dx * sensitivity * zoom, (invertLook ? e.dy : -e.dy) * sensitivity * zoom);
                 break;
             default: break;
@@ -544,6 +740,7 @@ int main(int argc, char** argv) {
         undoLeft -= dt;
         startUndoLeft -= dt;
         zoom += ((held[kZ] ? 0.3f : 1.0f) - zoom) * std::min(1.0f, dt * 12);
+        if (startScreen) std::fill(std::begin(held), std::end(held), false);  // the keys on the start screen are not movement
         walker.look(((held[kRight] ? 1.0f : 0.0f) - (held[kLeft] ? 1.0f : 0.0f)) * 90.0f * dt,
                     ((held[kUp] ? 1.0f : 0.0f) - (held[kDown] ? 1.0f : 0.0f)) * 60.0f * dt);
         if (!flying && held[kSpace]) walker.jump();

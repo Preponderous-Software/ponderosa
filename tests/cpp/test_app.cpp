@@ -11,6 +11,7 @@
 #include "landmarks.h"
 #include "ponderosa.h"
 #include "settings.h"
+#include "start_map.h"
 #include "streaming.h"
 #include "tile.h"
 #include "walker.h"
@@ -61,6 +62,50 @@ static void testLandmarks() {
         CHECK(!m.kind.empty() && m.source == "OpenStreetMap");
         CHECK(m.east > 486000 && m.east < 502000 && m.north > 4479500 && m.north < 4499000);
     }
+}
+
+static void testStartMap() {
+    using namespace ponderosa;
+    // The world fits the rectangle whole, centred, with north up and a round trip through the screen.
+    const MapView v = fitMap(10, 40, 400, 300, 1000, 5000, 2000, 3000);
+    CHECK(v.scale == 0.1f && v.h == 300 && v.w == 200 && v.x == 110 && v.y == 40);
+    CHECK(v.toX(1000) == v.x && v.toY(5000) == v.y && v.toY(2000) == v.y + v.h);
+    CHECK(std::fabs(v.toEast(v.toX(1500.0)) - 1500) < 1e-3 && std::fabs(v.toNorth(v.toY(3333.0)) - 3333) < 1e-3);
+    CHECK(v.contains(110, 40) && !v.contains(109, 100) && !v.contains(310, 100) && !v.contains(200, 340));
+    // A two-colour overview: left half red, right half blue, drawn as one wide cell a row and nothing out of bounds.
+    streetkit::Overview o;
+    o.cols = o.rows = 41;
+    o.cell = 10;
+    o.east = 0;
+    o.north = 400;
+    o.heights.assign(41 * 41, 0);
+    for (int r = 0; r < 41; ++r)
+        for (int c = 0; c < 41; ++c) {
+            const size_t i = (static_cast<size_t>(r) * 41 + static_cast<size_t>(c)) * 3;
+            o.colors.push_back(c < 20 ? 200 : 10);
+            o.colors.push_back(10);
+            o.colors.push_back(c < 20 ? 10 : 200);
+            (void)i;
+        }
+    const MapView ov = fitMap(0, 0, 100, 100, 0, 400, 400, 400);
+    const auto cells = mapCells(o, ov, 10);
+    CHECK(cells.size() == 20);  // ten rows of two runs
+    for (const auto& c : cells) CHECK(c.x >= 0 && c.y >= 0 && c.x + c.w <= 100.001f && c.y + c.h <= 100.001f && c.w > 0);
+    CHECK(cells[0].r > cells[0].b && cells[1].b > cells[1].r && cells[0].w > 30 && cells[0].w < 60);
+    CHECK(mapCells(streetkit::Overview{}, ov, 10).empty());
+    // The start screen's parts stay on the screen and clear of each other, wide, narrow and tiny.
+    const WorldBox box{486000, 4499000, 16000, 19500};
+    const int sizes[][2] = {{1280, 720}, {1920, 1080}, {800, 600}, {640, 360}, {480, 640}, {320, 240}};
+    for (const auto& sz : sizes) {
+        const StartLayout l = startLayout(sz[0], sz[1], box);
+        const float W = static_cast<float>(sz[0]), H = static_cast<float>(sz[1]);
+        CHECK(l.map.x >= 0 && l.map.y >= 0 && l.map.x + l.map.w <= W && l.map.y + l.map.h <= H);
+        CHECK(l.listX >= 0 && l.listX + l.listW <= W && l.listY + l.listH <= H && l.listH > 0 && l.listRows() >= 1);
+        const bool apart = l.map.x + l.map.w <= l.listX || l.map.y + l.map.h <= l.listY;
+        CHECK(apart);
+        CHECK(l.glyph >= 8 && l.footerGlyph >= 8 && l.footerY + l.footerGlyph <= H);
+    }
+    CHECK(startLayout(1280, 720, box).listRows() >= 15);  // Continue, Old Town and every shipped landmark fit at the usual size
 }
 
 static void testStreaming() {
@@ -380,6 +425,7 @@ static void testFiles() {
 int main() {
     testStreaming();
     testLandmarks();
+    testStartMap();
     testWalking();
     testFiles();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);

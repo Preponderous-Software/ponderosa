@@ -23,6 +23,16 @@ county and then the state. It is rendered with [Strata](https://github.com/Prepo
 
 *Rendered by the real viewer from a citywide build, with the view at 1,500 m. Map data © OpenStreetMap contributors (ODbL); elevation and lidar courtesy of the USGS.*
 
+## Start screen
+
+Each launch opens on a map of the whole city, drawn from the overview, with the landmarks pinned on it and a red cross
+where the last run ended. **Enter** continues from there, **S** starts at Old Town, **1** to **9** pick a landmark,
+**Up** and **Down** move through the list (hovering a pin or a row chooses it too), and a click anywhere on the map
+starts there. **Esc** quits. The places are in `data/start-landmarks.csv` (name, latitude, longitude, kind, source), which
+the download carries as `tiles/start-landmarks.csv`; start options such as `--east` or `--fly` skip the screen.
+`--headless --start-screen --screenshot FILE` renders it without a window, `--east`/`--north` standing in for where the
+last run ended and `--start-pick N` for the chosen row.
+
 ## Controls
 
 Press **H** in the window to see the controls at any time.
