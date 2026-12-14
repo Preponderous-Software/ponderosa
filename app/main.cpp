@@ -237,7 +237,8 @@ int main(int argc, char** argv) {
             return false;
         if (!a.headless && !mouseHeld) {
             const std::string freed = "Click to look around. Esc again quits.";
-            if (!writeLines((static_cast<float>(w) - static_cast<float>(freed.size()) * kGlyph) / 2, 7 * kLineGap + 34, freed, yellow)) return false;
+            const float room = helpOpen ? static_cast<float>(w) - 33 * kGlyph - 24 : static_cast<float>(w);  // clear of the help panel
+            if (!writeLines(std::max(8.0f, (room - static_cast<float>(freed.size()) * kGlyph) / 2), 7 * kLineGap + 34, freed, yellow)) return false;
         }
         if (helpOpen) {
             const float white[4] = {1, 1, 1, 1};
