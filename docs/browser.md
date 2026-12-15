@@ -20,6 +20,7 @@ python3 -m http.server 8080 --directory web-site
 or a build machine's path. `node web/smoke/smoke.cjs "http://127.0.0.1:8080/?quality=0&reach=250" out` plays it in
 headless Chromium (after `npm ci` in `web/smoke`): first frame, W to walk, a mouse drag to turn, F and E to fly, R to
 return, G for Places (the landmark list and travelling to one), T for the guided walk (start, skip, Shift+T to stop),
+bookmarks (save under a name or with B, go back on foot or in the air, delete, undo, and that they are kept in the browser),
 the time-of-day keys and lamps, the settings and their persistence, and the status panel's text. Add `--phone`
 for an iPhone 13 profile with real touch events: the stick, a second finger looking, Jump, Fly and the climb arrows,
 and that the controls fit at four phone sizes. The `Browser build` workflow runs the same steps on pull requests; it deploys
@@ -116,5 +117,15 @@ the tile writer) would cut it. Nothing here deploys or uploads the site.
 
 ## Not in this build
 
-The corner and large maps, the start screen and bookmarks are desktop-only for now (street search is in the Controls panel). Old Town
-Walk's `web/page.js` has working versions of most of them on the same engine calls, and is the model for adding them.
+The corner and large maps and the start screen are desktop-only for now (street search and bookmarks are in the Controls panel). Old Town
+Walk's `web/page.js` has working versions of them on the same engine calls, and is the model for adding them.
+
+## Bookmarks
+
+The Bookmarks section of the Controls panel (and **B**, which saves without opening it) keeps up to 20 spots in this browser's
+`localStorage` (`ponderosa.bookmarks`): a name of at most 40 characters (the street, or `Spot N`, when none is typed), where, which
+way, how high, and whether the player was flying. A click goes back there through `pon_travel`, which sets the player down on the
+ground once that tile has arrived. The x at the end of a row deletes it and an Undo row takes its place until the panel closes or
+another is saved. They are not shared between browsers or with the desktop viewer.
+
+![The Controls panel with two bookmarks, one just deleted and its Undo row showing](images/browser-bookmarks.png)

@@ -175,6 +175,85 @@
     });
     if (!names.length) { const li = document.createElement("li"); li.className = "none"; li.textContent = "No street matches"; list.append(li); }
   }
+  /* ---------------------------------------------------------- bookmarks */
+  // Spots the player has named, kept in this browser only: where, which way, how high and whether flying, each believed
+  // only in its range, with a name of at most 40 characters. Up to 20, so the list stays short enough to scan on a phone.
+  const BOOKMARKS = "ponderosa.bookmarks", MAX_BOOKMARKS = 20, MAX_NAME = 40;
+  const SPOT = {e: [-1e8, 1e8], n: [-1e8, 1e8], y: [0, 360], p: [-85, 85], h: [0, 2000], m: [0, 2]};
+  let bookmarks = [], undoDelete = null;  // the last one deleted and where it was, while its Undo row stays
+  function loadBookmarks() {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem(BOOKMARKS) || "[]"); } catch (_) { /* none, or damaged */ }
+    bookmarks = (Array.isArray(saved) ? saved : []).filter((b) => b && typeof b === "object" && typeof b.name === "string" && b.name.trim() &&
+      Object.keys(SPOT).every((k) => typeof b[k] === "number" && b[k] >= SPOT[k][0] && b[k] <= SPOT[k][1]) && Number.isInteger(b.m))
+      .slice(0, MAX_BOOKMARKS).map((b) => ({...b, name: b.name.trim().slice(0, MAX_NAME)}));
+  }
+  function keepBookmarks() { try { localStorage.setItem(BOOKMARKS, JSON.stringify(bookmarks)); } catch (_) { /* private window */ } }
+  function showBookmarks() {
+    const rows = bookmarks.map((spot, i) => {
+      const row = document.createElement("div"), go = document.createElement("button"), del = document.createElement("button");
+      row.className = "bookmark";
+      go.textContent = spot.name;
+      go.addEventListener("click", () => goToBookmark(i));
+      del.textContent = "\u00D7";
+      del.setAttribute("aria-label", `Delete ${spot.name}`);
+      del.addEventListener("click", () => deleteBookmark(i));
+      row.append(go, del);
+      return row;
+    });
+    if (undoDelete) {  // in the deleted one's place, so a slip of the finger on the small delete button costs nothing
+      const undo = document.createElement("button");
+      undo.className = "bookmarkUndo";
+      undo.textContent = `Undo: put back ${undoDelete.spot.name}`;
+      undo.addEventListener("click", restoreBookmark);
+      rows.splice(Math.min(undoDelete.at, rows.length), 0, undo);
+    }
+    $("bookmarkList").replaceChildren(...rows);
+    $("bookmarkSave").setAttribute("aria-disabled", String(bookmarks.length >= MAX_BOOKMARKS));
+  }
+  function saveBookmark() {
+    if (!mod || !shown) return;
+    if (bookmarks.length >= MAX_BOOKMARKS) { note(`${MAX_BOOKMARKS} bookmarks is the most: delete one to make room`); return; }
+    const s = status();
+    const typed = $("bookmarkName").value.replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
+    const name = typed || s.street || `Spot ${bookmarks.length + 1}`;
+    bookmarks.push({name, e: Math.floor(s.east), n: Math.floor(s.north), y: Math.round(s.yaw) % 360, p: Math.round(s.pitch),
+      h: clamp(Math.round(s.height), SPOT.h), m: s.flying ? 2 : 0});
+    $("bookmarkName").value = "";
+    undoDelete = null;
+    keepBookmarks();
+    showBookmarks();
+    note(`Saved ${name}`);
+  }
+  function goToBookmark(i) {
+    const b = bookmarks[i];
+    if (!mod || !b) return;
+    if (mod._pon_travel(b.e, b.n, b.y, b.p, b.m === 2 ? 1 : 0, b.h)) {
+      setFlying(b.m === 2);
+      setPanel(false);
+      canvas.focus();
+      note(`Back at ${b.name}`);
+    } else {
+      note("That spot is not on the map");
+    }
+  }
+  function deleteBookmark(i) {
+    const [gone] = bookmarks.splice(i, 1);
+    undoDelete = {spot: gone, at: i};  // until the panel closes or another bookmark is saved: no timer to race on a slow phone
+    keepBookmarks();
+    showBookmarks();
+    note(`Deleted ${gone.name}`);
+  }
+  function restoreBookmark() {
+    if (!undoDelete) return;
+    if (bookmarks.length >= MAX_BOOKMARKS) { note(`${MAX_BOOKMARKS} bookmarks is the most: delete one to make room`); return; }
+    const {spot, at} = undoDelete;
+    undoDelete = null;
+    bookmarks.splice(Math.min(at, bookmarks.length), 0, spot);
+    keepBookmarks();
+    showBookmarks();
+    note(`Put back ${spot.name}`);
+  }
   function walk(action) {
     if (!mod) return;
     const text = callText(mod._pon_walk, action);
@@ -192,7 +271,10 @@
   }
 
   function setPanel(open) {
-    if (!open) placesMode = false;
+    if (!open) {
+      placesMode = false;
+      if (undoDelete) { undoDelete = null; showBookmarks(); }  // closing settles a delete
+    }
     document.body.classList.toggle("panel", open);
     settings.panel = open;
     save();
@@ -233,6 +315,7 @@
       if (e.code === "Space" && mod) mod._pon_jump();
       if (e.code === "Tab") { e.preventDefault(); setHud(!settings.hud); }
       if (e.code === "KeyG") togglePlaces();
+      if (e.code === "KeyB" && !e.repeat) saveBookmark();
       if (e.code === "KeyT") walk(e.shiftKey ? 1 : 0);
       if (placesMode && /^Digit[0-9]$/.test(e.code)) { goToPlace((Number(e.code.slice(5)) + 9) % 10); return; }
       if (e.code === "KeyH" || e.code === "Slash") setPanel(!document.body.classList.contains("panel"));
@@ -308,6 +391,8 @@
     $("panelBtn").addEventListener("click", () => setPanel(!document.body.classList.contains("panel")));
     $("panelClose").addEventListener("click", () => { setPanel(false); canvas.focus(); });
     for (const button of document.querySelectorAll("#timePresets button")) button.addEventListener("click", () => setTimeOfDay(Number(button.dataset.time)));
+    $("bookmarkSave").addEventListener("click", saveBookmark);
+    $("bookmarkName").addEventListener("keydown", (e) => { if (e.code === "Enter" || e.code === "NumpadEnter") saveBookmark(); });
     $("streetSearch").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(searchStreets, 150); });
     $("walkBtn").addEventListener("click", () => { walk(0); });
     $("walkStopBtn").addEventListener("click", () => { walk(1); });
@@ -407,6 +492,8 @@
     mod._free(text);
     if (!started) throw Object.assign(new Error("The map could not be read."), {code: "engine"});
     mod._pon_set_lamps(settings.lamps ? 1 : 0);
+    loadBookmarks();
+    showBookmarks();
     hasStreets = /^street\s/m.test(manifest);
     $("streetSection").classList.toggle("has", hasStreets);
     // The overview is the far terrain and the start map, and a city has one: fetched once, off the critical path.
