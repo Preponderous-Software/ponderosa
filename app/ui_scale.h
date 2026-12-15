@@ -140,7 +140,10 @@ inline HudLayout hudLayout(int width, int height, float scale, const HudWants& w
     {
         const float wantW = static_cast<float>(want.helpCols) * 16 + 16, wantH = static_cast<float>(want.helpRows) * 22 + 10;
         const float fit = std::min({scale, (W - 3 * margin) / wantW, (H - 2 * margin) / wantH});
-        l.helpMetrics = uiMetrics(std::max(0.3f, fit));
+        float f = std::max(0.3f, fit);
+        l.helpMetrics = uiMetrics(f);
+        // The metrics are whole pixels, so the page can come out a little taller or wider than the fit: step down until it fits.
+        while (f > 0.3f && (l.helpMetrics.boxHeight(want.helpRows) > H - 2 * margin || l.helpMetrics.boxWidth(want.helpCols) > W - 3 * margin)) l.helpMetrics = uiMetrics(f -= 0.02f);
         if (want.help) l.help = {W - margin - l.helpMetrics.boxWidth(want.helpCols), margin, l.helpMetrics.boxWidth(want.helpCols), l.helpMetrics.boxHeight(want.helpRows)};
     }
     // The minimap, bottom right. The help takes its place while it is open: its tall page would run down to it.
