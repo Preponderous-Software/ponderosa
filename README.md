@@ -42,6 +42,8 @@ download carries them; the Old Town sample built in CI does not, so the search i
 (see `docs/RELEASING.md` for how the city gets them). In play, **/** opens the same search over the view, and **K** lists the
 bookmarks (see Controls).
 
+![The street search open over the view in play, two Mulberry Street matches listed](docs/images/street-search-play.png)
+
 Bookmarks (**B** while walking) are listed under the landmarks, named for the street they are on, in blue on the map. Choose one and press **Enter** to go there
 facing the way it was saved, or **Delete** to remove it. They live in the settings file as `markN_east`, `markN_north` and
 `markN_yaw` (metres from the map's start point, and the heading); a file without them reads as before.
