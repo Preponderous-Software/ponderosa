@@ -1,5 +1,5 @@
-// When the walk may take its next tile. A tile's meshes go to the GPU on the frame thread in one piece, so a load is a
-// hitch whose size is the tile's cost. The pacer keeps loads to one a frame and spaces them by what the last one cost:
+// When the walk may start its next tile. streetkit uploads a tile on the frame thread, a few milliseconds a frame within
+// its upload budget (or in one piece with a budget of 0), so a tile still costs its whole upload, spread or not. The pacer keeps loads to one a frame and spaces them by what the last one cost:
 // a heavy tile earns a longer rest, so two heavy loads never land back to back and read as one long stall. A viewer with
 // no ground to stand on is never made to wait.
 #pragma once
