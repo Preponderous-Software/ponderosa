@@ -727,7 +727,9 @@ int main(int argc, char** argv) {
             const StrataRect strip{tx, ty, tw, th, {0, 0, 0, 0.88f}};
             if (!check(strata_submit_rects(engine, &strip, 1), "big map name strip") || !writeLines(tx + 8, ty + 6, name, gold)) return false;
         }
-        const std::string hint = w < 760 ? "Wheel zooms. Drag moves. Esc closes" : "Mouse wheel or + - zooms. Drag or arrow keys move. 0 resets. Esc or M closes";
+        const std::string hint = w < 760 ? "Wheel zooms. Drag moves. Esc closes"
+            : w < 1150 ? "Mouse wheel or + - zooms. Drag or arrow keys move. 0 resets. Esc or M closes"
+                       : "Mouse wheel or + - zooms. Drag or arrow keys move. 0 resets. 1-9 go to a landmark. Esc or M closes";
         const StrataText hintText{std::max(4.0f, (static_cast<float>(w) - static_cast<float>(hint.size()) * 12) / 2), static_cast<float>(h) - 24, 12, STRATA_TEXT_SHADOW, {0.8f, 0.85f, 0.9f, 1}, hint.c_str()};
         if (!check(strata_submit_text(engine, &hintText, 1), "big map hint")) return false;
         if (noteLeft > 0 && !writeLines((static_cast<float>(w) - static_cast<float>(note.size()) * kGlyph) / 2, static_cast<float>(h) - 56, note, yellow)) return false;
@@ -1297,6 +1299,16 @@ int main(int argc, char** argv) {
                     else if (e.scancode == kDown) ponderosa::panCamera(mapCam, lay, bigBox, 0, -step);
                     else if (e.scancode == kEquals) ponderosa::zoomCameraAt(mapCam, lay, bigBox, cx, cy, 1.5);
                     else if (e.scancode == kMinus) ponderosa::zoomCameraAt(mapCam, lay, bigBox, cx, cy, 1 / 1.5);
+                    else if (!e.repeat && e.scancode >= k1 && e.scancode <= k9 && static_cast<size_t>(e.scancode - k1) < mapPlaces.size()) {
+                        // The legend numbers its landmarks, so their keys go there as they do on the start screen and in Places (0 stays the zoom reset).
+                        const ponderosa::MapPlace& p = mapPlaces[static_cast<size_t>(e.scancode - k1)];
+                        if (placeWalker(p.east, p.north, walker.yawDeg, walker.pitchDeg)) {
+                            say(p.name);
+                            closeBigMap();
+                        } else {
+                            say("That is off the map");
+                        }
+                    }
                     else if (!e.repeat && e.scancode == k0) mapCam = {1, bigBox.west + bigBox.spanEast / 2, bigBox.north - bigBox.spanNorth / 2};
                     break;
                 }
