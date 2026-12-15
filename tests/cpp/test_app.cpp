@@ -19,6 +19,7 @@
 #include "script.h"
 #include "settings.h"
 #include "start_map.h"
+#include "spot_panels.h"
 #include "street_index.h"
 #include "streaming.h"
 #include "tile.h"
@@ -92,6 +93,83 @@ static void testTimePresets() {
 }
 
 // The README's Controls table is the help panel, word for word: a key renamed in one place fails here until the other follows.
+static void testSpotPanels() {
+    using namespace ponderosa;
+    const std::vector<StreetSpot> spots = {{"Linden Court", 1, 2, 0}, {"Linden Street", 3, 4, 90}, {"Mountain Ave", 5, 6, 180}};
+    SpotPanels p;
+    CHECK(p.open() == SpotKind::None);
+    p.openStreets(&spots);
+    CHECK(p.open() == SpotKind::Streets && p.rows().size() == 1 && p.rows()[0].kind == SpotRow::Message && p.rows()[0].text == "Type part of a street name");
+    CHECK(p.key(kPanelEnter, false).kind == SpotAction::None);  // a message row goes nowhere
+    p.text("lin");
+    CHECK(p.query() == "lin" && p.rows().size() == 2 && p.title() == "Street: lin_");
+    p.text("den st$");  // $ is not kept
+    CHECK(p.query() == "linden st" && p.rows().size() == 1 && p.rows()[0].text == "Linden Street");
+    SpotAction go = p.key(kPanelEnter, false);
+    CHECK(go.kind == SpotAction::GoStreet && go.index == 1 && go.name == "Linden Street");
+    p.key(kPanelBackspace, false);
+    p.key(kPanelBackspace, false);
+    CHECK(p.rows().size() == 2 && p.selected() == 0);
+    p.key(kPanelDown, false);
+    CHECK(p.selected() == 1 && p.click(0).kind == SpotAction::GoStreet && p.selected() == 0);
+    p.text("zzz");
+    CHECK(p.rows().size() == 1 && p.rows()[0].text == "No street matches");
+    CHECK(p.key(kPanelEscape, false).kind == SpotAction::Close && p.open() == SpotKind::None);
+    // Only six are listed, and the hint says how many match.
+    std::vector<StreetSpot> many;
+    for (int i = 0; i < 9; ++i) many.push_back({"Oak " + std::to_string(i), 0, 0, 0});
+    p.openStreets(&many);
+    p.text("oak");
+    CHECK(p.rows().size() == kStreetRows && p.hint().find("6 of 9 match") == 0);
+    p.close();
+
+    // Bookmarks: a Save row first, then each, delete and undo.
+    std::vector<Bookmark> marks = {{1, 10, 20, 90}, {3, 30, 40, 180}};
+    p.openBookmarks(&marks, [](const Bookmark& b) { return "Bookmark " + std::to_string(b.number) + " near X"; });
+    std::vector<SpotRow> rows = p.rows();
+    CHECK(rows.size() == 3 && rows[0].kind == SpotRow::Save && rows[1].text == "Bookmark 1 near X" && rows[2].text == "Bookmark 3 near X");
+    CHECK(p.title() == "Bookmarks: 2 of 20" && p.key(kPanelEnter, false).kind == SpotAction::Save);
+    p.key(kPanelDown, false);
+    SpotAction d = p.key(kPanelX, false);
+    CHECK(d.kind == SpotAction::Deleted && d.index == 0 && marks.size() == 1 && marks[0].number == 3 && p.canUndo());
+    CHECK(p.rows().back().kind == SpotRow::Undo && p.rows().back().text == "Undo: put back Bookmark 1");
+    // A clean run of the same: delete one, undo it, order and numbers back.
+    marks = {{1, 10, 20, 90}, {3, 30, 40, 180}};
+    p.openBookmarks(&marks, nullptr);
+    p.key(kPanelDown, false);
+    CHECK(p.key(kPanelDelete, false).kind == SpotAction::Deleted && marks.size() == 1);
+    SpotAction u = p.key(kPanelU, false);
+    CHECK(u.kind == SpotAction::Undone && u.name == "Bookmark 1" && marks.size() == 2 && marks[0].number == 1 && marks[1].number == 3 && !p.canUndo());
+    CHECK(p.key(kPanelU, false).kind == SpotAction::None);  // nothing left to undo
+    // Closing settles a delete; saving settles it too.
+    p.key(kPanelDown, false);
+    p.key(kPanelX, false);
+    CHECK(p.canUndo());
+    p.close();
+    CHECK(!p.canUndo());
+    p.openBookmarks(&marks, nullptr);
+    p.key(kPanelDown, false);
+    p.key(kPanelX, false);
+    marks.push_back({2, 0, 0, 0});
+    p.saved();
+    CHECK(!p.canUndo() && p.selected() == marks.size());
+    // The list holds twenty: the Save row says so and goes nowhere, and an undo cannot overfill it.
+    marks.clear();
+    for (int n = 1; n <= kMaxBookmarks; ++n) marks.push_back({n, 0, 0, 0});
+    p.openBookmarks(&marks, nullptr);
+    CHECK(p.rows()[0].text == "Full: delete one to save another" && p.key(kPanelS, false).kind == SpotAction::Full);
+    p.key(kPanelDown, false);
+    p.key(kPanelX, false);
+    marks.push_back({1, 0, 0, 0});  // the freed number taken again
+    CHECK(p.key(kPanelU, false).kind == SpotAction::Full);
+    CHECK(p.key(kPanelK, false).kind == SpotAction::Close);
+    // A held key does not repeat an action, but an arrow does move.
+    p.openBookmarks(&marks, nullptr);
+    CHECK(p.key(kPanelEnter, true).kind == SpotAction::None);
+    p.key(kPanelDown, true);
+    CHECK(p.selected() == 1);
+}
+
 static void testReadmeControlsMatchHelp() {
     std::ifstream in(std::string(PONDEROSA_SOURCE_DIR) + "/README.md");
     CHECK(in.good());
@@ -908,6 +986,7 @@ int main() {
     testStreaming();
     testLandmarks();
     testStreetSearch();
+    testSpotPanels();
     testStartAlongStreet();
     testPlacesWalk();
     testTimePresets();

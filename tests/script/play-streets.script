@@ -1,0 +1,37 @@
+# Street search in play: / opens it without the start screen, typing narrows it, Enter goes to the street facing along it.
+# tiles: named
+# args: --east 0 --north 0
+0 expect screen play
+0 key slash
+0 expect panel streets
+0 expect panel_rows ~ Type part of a street name
+0 expect mouse_held false
+# Typing narrows the list; the arrows choose.
+10 type lin
+10 expect panel_query lin
+10 expect panel_rows Linden Court | Linden Street
+10 type den st
+10 expect panel_rows Linden Street
+20 key backspace
+20 key backspace
+20 expect panel_rows Linden Court | Linden Street
+20 key down
+20 expect panel_row 1
+# Enter goes: on the street, facing along it, and the mouse comes back.
+30 key enter
+30 expect panel none
+30 expect status ~ At Linden Street
+30 expect street Linden Street
+30 expect east near 139.8 3
+30 expect yaw near 0 1
+30 expect from_start_m > 100
+30 expect mouse_held true
+# A name that matches nothing says so, goes nowhere, and Esc closes.
+40 key slash
+40 type zzz
+40 expect panel_rows ~ No street matches
+40 key enter
+40 expect panel streets
+40 key esc
+40 expect panel none
+40 expect mouse_held true

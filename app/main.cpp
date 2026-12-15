@@ -26,6 +26,7 @@
 #include "script.h"
 #include "settings.h"
 #include "start_map.h"
+#include "spot_panels.h"
 #include "street_index.h"
 #include "load_pacer.h"
 #include "tile_reader.h"
@@ -51,7 +52,7 @@ constexpr int kA = 4, kD = 7, kE = 8, kF = 9, kP = 19, kQ = 20, kSpace = 44, kLe
               kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
 constexpr int kG = 10, kT = 23;
-constexpr int kSlash = 56, kB = 5, kDelete = 76, kM = 16, kEnter = 40, kKeypadEnter = 88, k1 = 30;
+constexpr int kK = 14, kSlash = 56, kB = 5, kDelete = 76, kM = 16, kEnter = 40, kKeypadEnter = 88, k1 = 30;
 constexpr float kGlyph = 16, kLineGap = 22;  // HUD text, in pixels
 
 constexpr const char* kUsage =
@@ -446,6 +447,10 @@ int main(int argc, char** argv) {
     ponderosa::GuidedWalk walk;
     bool placesOpen = a.places && !places.empty(), placesMouseWas = false;
     size_t placeSel = 0;  // the highlighted row of the Places panel
+    // Street search (/) and the bookmark list (K) in play: the streets that have a tile, and the player's bookmarks.
+    std::vector<ponderosa::StreetSpot> playStreets;
+    ponderosa::SpotPanels spotPanels;
+    bool spotMouseWas = false;
     std::vector<ponderosa::Bookmark> bookmarks = a.headless ? std::vector<ponderosa::Bookmark>{} : saved.bookmarks;
     // The bookmarks come after the landmarks, and are cut again whenever one is saved or deleted.
     auto bookmarkRows = [&]() {
@@ -464,6 +469,8 @@ int main(int argc, char** argv) {
     // Street search: / on the start screen. While it is open the list holds the streets that match what was typed, and
     // the rows the start screen began with wait in `plainRows`.
     const std::vector<ponderosa::StreetSpot> streetSpots = ponderosa::streetSpots(manifest.streets);
+    for (const auto& st : streetSpots)
+        if (hasTileAt(st.east, st.north)) playStreets.push_back(st);
     bool searching = false;
     std::string query;
     std::vector<StartRow> plainRows;
@@ -777,6 +784,25 @@ int main(int argc, char** argv) {
         if (!kind.empty()) texts.push_back({panel.x + 8, panel.kindTop, panel.glyph, STRATA_TEXT_SHADOW, {gold[0], gold[1], gold[2], 1}, kind.c_str()});
         return check(strata_submit_text(engine, texts.data(), static_cast<int32_t>(texts.size())), "places text");
     };
+    // The street search and the bookmark list share the Places panel's frame: a title, a hint, then the rows.
+    auto drawSpotPanel = [&]() -> bool {
+        const std::vector<ponderosa::SpotRow> rows = spotPanels.rows();
+        const ponderosa::PlacesPanel panel = ponderosa::placesPanel(static_cast<float>(w), static_cast<float>(h), rows.size());
+        const float white[4] = {1, 1, 1, 1}, gold[4] = {1, 0.85f, 0.35f, 1};
+        std::vector<StrataRect> rects = {{0, 0, static_cast<float>(w), static_cast<float>(h), {0, 0, 0, 0.6f}},
+                                         {panel.x, panel.y, panel.w, panel.h - panel.rowHeight, {0, 0, 0, 0.75f}}};
+        if (spotPanels.selected() < rows.size()) rects.push_back({panel.x + 4, panel.rowsTop + static_cast<float>(spotPanels.selected()) * panel.rowHeight - 2, panel.w - 8, panel.rowHeight, {1, 0.85f, 0.35f, 0.3f}});
+        if (!check(strata_submit_rects(engine, rects.data(), static_cast<int32_t>(rects.size())), "spot panel")) return false;
+        std::vector<std::string> lines = {spotPanels.title(), spotPanels.hint()};
+        for (const auto& r : rows) lines.push_back(r.text.size() > panel.columns ? r.text.substr(0, panel.columns) : r.text);
+        std::vector<StrataText> texts;
+        texts.push_back({panel.x + 8, panel.y + 8, panel.glyph, STRATA_TEXT_SHADOW, {gold[0], gold[1], gold[2], 1}, lines[0].c_str()});
+        texts.push_back({panel.x + 8, panel.y + 8 + panel.rowHeight, panel.glyph, STRATA_TEXT_SHADOW, {white[0], white[1], white[2], 0.7f}, lines[1].c_str()});
+        for (size_t i = 0; i < rows.size(); ++i)
+            texts.push_back({panel.x + 8, panel.rowsTop + static_cast<float>(i) * panel.rowHeight, panel.glyph, STRATA_TEXT_SHADOW,
+                             {white[0], white[1], white[2], i == spotPanels.selected() ? 1.0f : 0.85f}, lines[i + 2].c_str()});
+        return check(strata_submit_text(engine, texts.data(), static_cast<int32_t>(texts.size())), "spot panel text");
+    };
     // The guided walk's panel: how far to the next landmark and which way, with an arrow for it.
     auto drawWalkPanel = [&]() -> bool {
         if (!walk.active()) return true;
@@ -806,12 +832,13 @@ int main(int argc, char** argv) {
             if (minimap && !overview.empty()) strip.y = ponderosa::aboveMinimap(w, h, strip.x, strip.width, strip.y, strip.height);
             if (!check(strata_submit_rects(engine, &strip, 1), "problem strip") || !writeLines(strip.x + 8, strip.y + 6, problem, orange)) return false;
         }
-        if (!a.headless && !mouseHeld && !placesOpen) {
+        if (!a.headless && !mouseHeld && !placesOpen && spotPanels.open() == ponderosa::SpotKind::None) {
             const std::string freed = helpOpen ? "Click to look around. Esc closes the help." : "Click to look around. Esc again quits.";
             const float room = helpOpen ? static_cast<float>(w) - 33 * kGlyph - 24 : static_cast<float>(w);  // clear of the help panel
             if (!writeLines(std::max(8.0f, (room - static_cast<float>(freed.size()) * kGlyph) / 2), 7 * kLineGap + 34, freed, yellow)) return false;
         }
         if (placesOpen) return drawPlacesPanel();
+        if (spotPanels.open() != ponderosa::SpotKind::None) return drawSpotPanel();
         if (helpOpen) {
             const float white[4] = {1, 1, 1, 1};
             const StrataRect panel{static_cast<float>(w) - 33 * kGlyph - 24, 8, 33 * kGlyph + 16, (1.0f + static_cast<float>(std::count(ponderosa::kHelpText, ponderosa::kHelpText + std::strlen(ponderosa::kHelpText), '\n'))) * kLineGap + 10, {0, 0, 0, 0.72f}};
@@ -1050,6 +1077,44 @@ int main(int argc, char** argv) {
         say("At " + p.name);
         return true;
     };
+    // The street search and the bookmark list: open like Places (the mouse is let go), close and give it back.
+    auto openSpotPanel = [&](ponderosa::SpotKind kind) {
+        if (kind == ponderosa::SpotKind::Streets) {
+            if (playStreets.empty()) {
+                say("These tiles carry no street names to search");
+                return;
+            }
+            spotPanels.openStreets(&playStreets);
+        } else {
+            spotPanels.openBookmarks(&bookmarks, [&](const ponderosa::Bookmark& b) {
+                const int street = manifest.streets.streetAt(manifest.startEast + static_cast<double>(b.east), manifest.startNorth + static_cast<double>(b.north), 60);
+                return "Bookmark " + std::to_string(b.number) + (street >= 0 ? " near " + manifest.streets.names[static_cast<size_t>(street)] : "");
+            });
+        }
+        spotMouseWas = mouseHeld;
+        holdMouse(false);
+        helpOpen = helpAtStart = false;
+    };
+    auto closeSpotPanel = [&] {
+        spotPanels.close();
+        if (spotMouseWas) holdMouse(true);
+    };
+    // Goes to a spot facing a way: on foot to the ground beside it, flying at the same height above the ground there.
+    auto goToSpot = [&](double east, double north, float yaw) -> bool {
+        if (!hasTileAt(east, north)) {
+            say("There is no map there");
+            return false;
+        }
+        const float height = flying ? walker.eyeY - stream.groundAt(walker.x, walker.z) : ponderosa::kEyeHeight;
+        walker.x = static_cast<float>(east - origin.ix * static_cast<double>(manifest.tileSize));
+        walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - north);
+        settle(walker.x, walker.z);
+        if (!flying) for (float r = 0; r < 60 && stream.solids().inside(walker.x, walker.z); r += 1.0f) walker.x += 1.0f;
+        walker.yawDeg = yaw;
+        walker.eyeY = stream.groundAt(walker.x, walker.z) + height;
+        walker.hop = walker.hopSpeed = 0;
+        return true;
+    };
     auto startOrSkipWalk = [&] {
         if (places.empty()) {
             say("There are no landmarks to walk to");
@@ -1092,6 +1157,52 @@ int main(int argc, char** argv) {
         now.spotAltitude = std::max(1.0f, walker.eyeY - stream.groundAt(walker.x, walker.z));
         now.bookmarks = bookmarks;
         return now;
+    };
+    // Carries out what a key or click in either panel meant.
+    auto spotAction = [&](const ponderosa::SpotAction& act) {
+        using K = ponderosa::SpotAction;
+        switch (act.kind) {
+        case K::Close: closeSpotPanel(); break;
+        case K::GoStreet: {
+            const ponderosa::StreetSpot& st = playStreets[act.index];
+            if (goToSpot(st.east, st.north, st.yawDeg)) {
+                closeSpotPanel();
+                say("At " + st.name);
+            }
+            break;
+        }
+        case K::GoBookmark: {
+            const ponderosa::Bookmark& b = bookmarks[act.index];
+            if (goToSpot(manifest.startEast + static_cast<double>(b.east), manifest.startNorth + static_cast<double>(b.north), b.yaw)) {
+                closeSpotPanel();
+                say("At Bookmark " + std::to_string(b.number));
+            }
+            break;
+        }
+        case K::Save: {
+            const int number = ponderosa::freeBookmarkNumber(bookmarks);
+            const ponderosa::Settings now = currentSettings();
+            bookmarks.push_back({number, now.spotEast, now.spotNorth, now.spotYaw});
+            std::sort(bookmarks.begin(), bookmarks.end(), [](const ponderosa::Bookmark& x, const ponderosa::Bookmark& y) { return x.number < y.number; });
+            bookmarkRows();
+            spotPanels.saved();
+            saveSettings(currentSettings());
+            say("Saved as Bookmark " + std::to_string(number));
+            break;
+        }
+        case K::Deleted:
+            bookmarkRows();
+            saveSettings(currentSettings());
+            say("Deleted " + act.name + ": U puts it back");
+            break;
+        case K::Undone:
+            bookmarkRows();
+            saveSettings(currentSettings());
+            say("Put back " + act.name);
+            break;
+        case K::Full: say("Bookmarks are full: delete one to make room"); break;
+        case K::None: break;
+        }
     };
     ponderosa::Settings beforeReset;
     ponderosa::UndoWindow undoSettings, undoStart;  // a second Backspace undoes the first, and a second R the first
@@ -1139,7 +1250,12 @@ int main(int argc, char** argv) {
         const int street = manifest.streets.streetAt(east, north, 60);
         std::string rowList;
         for (const StartRow& r : rows) rowList += (rowList.empty() ? "" : " | ") + r.label;
-        const char* panel = bigMap ? "bigmap" : placesOpen ? "places" : helpOpen ? "help" : "none";
+        auto panelRowText = [&]() {
+            std::string joined;
+            for (const auto& r : spotPanels.rows()) joined += (joined.empty() ? "" : " | ") + r.text;
+            return joined;
+        };
+        const char* panel = bigMap ? "bigmap" : spotPanels.open() == ponderosa::SpotKind::Streets ? "streets" : spotPanels.open() == ponderosa::SpotKind::Bookmarks ? "bookmarks" : placesOpen ? "places" : helpOpen ? "help" : "none";
         std::string settingsText = ponderosa::formatSettings(currentSettings());
         std::replace(settingsText.begin(), settingsText.end(), '\n', ' ');
         return {{"frame", std::to_string(frame)},
@@ -1153,7 +1269,7 @@ int main(int argc, char** argv) {
                 {"mode", flying ? "fly" : "walk"}, {"time", f(light.time_of_day)}, {"panel", panel},
                 {"minimap", yes(minimap)}, {"hud", yes(hud)}, {"mouse_held", yes(mouseHeld)},
                 {"walk_active", yes(walk.active())}, {"walk_next", std::to_string(walk.active() ? static_cast<int>(walk.next()) : -1)},
-                {"walk_stop", std::to_string(walk.active() ? static_cast<int>(walk.position()) : -1)}, {"walk_count", std::to_string(walk.count())}, {"place_sel", std::to_string(placeSel)},
+                {"walk_stop", std::to_string(walk.active() ? static_cast<int>(walk.position()) : -1)}, {"walk_count", std::to_string(walk.count())}, {"place_sel", std::to_string(placeSel)}, {"panel_query", spotPanels.query()}, {"panel_row", std::to_string(spotPanels.selected())}, {"panel_undo", yes(spotPanels.canUndo())}, {"panel_rows", panelRowText()},
                 {"place_count", std::to_string(places.size())}, {"nearest_place", std::to_string(nearest)}, {"nearest_place_m", f(nearestM)},
                 {"street", street >= 0 ? manifest.streets.names[static_cast<size_t>(street)] : ""},
                 {"status", note}, {"status_visible", yes(noteLeft > 0)},
@@ -1376,6 +1492,10 @@ int main(int argc, char** argv) {
                     else if (!e.repeat && e.scancode == k0) mapCam = {1, bigBox.west + bigBox.spanEast / 2, bigBox.north - bigBox.spanNorth / 2};
                     break;
                 }
+                if (spotPanels.open() != ponderosa::SpotKind::None) {
+                    spotAction(spotPanels.key(e.scancode, e.repeat));
+                    break;
+                }
                 if (placesOpen) {
                     const size_t count = places.size();
                     const int numbered = ponderosa::placeForKey(e.scancode, count);
@@ -1473,6 +1593,10 @@ int main(int argc, char** argv) {
                     const ponderosa::TimePreset preset = ponderosa::timePreset(e.scancode - k1 + 1);
                     light.time_of_day = preset.fraction;
                     say(std::string(preset.name) + ": [ ] change the time");
+                } else if (e.scancode == kSlash && !e.repeat) {
+                    openSpotPanel(ponderosa::SpotKind::Streets);
+                } else if (e.scancode == kK && !e.repeat) {
+                    openSpotPanel(ponderosa::SpotKind::Bookmarks);
                 } else if (e.scancode == kB) {
                     const int number = ponderosa::freeBookmarkNumber(bookmarks);
                     if (!number) {
@@ -1509,6 +1633,7 @@ int main(int argc, char** argv) {
                 }
                 break;
             case STRATA_EVENT_TEXT_INPUT:
+                if (spotPanels.open() == ponderosa::SpotKind::Streets) spotPanels.text(e.text);
                 if (startScreen && searching) {
                     for (const char* c = e.text; *c; ++c) {
                         const unsigned char ch = static_cast<unsigned char>(*c);
@@ -1521,6 +1646,13 @@ int main(int argc, char** argv) {
                 if (e.scancode >= 0 && e.scancode < 256) held[e.scancode] = false;
                 break;
             case STRATA_EVENT_MOUSE_BUTTON_DOWN:
+                if (spotPanels.open() != ponderosa::SpotKind::None) {
+                    if (e.button == 1) {
+                        const int row = ponderosa::placeRowAt(ponderosa::placesPanel(static_cast<float>(w), static_cast<float>(h), spotPanels.rows().size()), e.x, e.y);
+                        if (row >= 0) spotAction(spotPanels.click(static_cast<size_t>(row)));
+                    }
+                    break;
+                }
                 if (placesOpen) {
                     const int row = e.button == 1 ? ponderosa::placeRowAt(ponderosa::placesPanel(static_cast<float>(w), static_cast<float>(h), places.size()), e.x, e.y) : -1;
                     if (row >= 0 && goToPlace(static_cast<size_t>(row))) closePlaces();
