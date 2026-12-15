@@ -1405,7 +1405,7 @@ int main(int argc, char** argv) {
                         std::sort(bookmarks.begin(), bookmarks.end(), [](const ponderosa::Bookmark& x, const ponderosa::Bookmark& y) { return x.number < y.number; });
                         bookmarkRows();
                         saveSettings(currentSettings());
-                        say("Saved as Bookmark " + std::to_string(number) + ": it is on the start screen");
+                        say("Saved as Bookmark " + std::to_string(number) + ": find it on the start screen next time");
                     }
                 } else if (e.scancode == kM) {
                     if (held[225] || held[229]) {
