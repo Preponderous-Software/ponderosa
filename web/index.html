@@ -30,6 +30,10 @@
     padding: 6px 10px; pointer-events: none; }
   #hint { position: absolute; left: 8px; bottom: 8px; background: var(--panel); border-radius: 10px; padding: 6px 10px; font-size: 12px; max-width: calc(100% - 16px); }
   body.touch #hint, body.no-status #status { display: none; }
+  /* On a phone the status box is hidden, so the guided walk's next landmark has a bar of its own. */
+  #walk { position: absolute; left: 50%; top: 66px; transform: translateX(-50%); display: none; background: var(--panel); border-radius: 10px;
+    padding: 6px 12px; max-width: calc(100% - 16px); text-align: center; pointer-events: none; }
+  body.touch.walking #walk { display: block; }
   #note { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: var(--panel); border-radius: 10px; padding: 6px 12px; display: none; max-width: calc(100% - 16px); text-align: center; }
   body.touch #note { top: 122px; }
   /* Touch: a stick on the left, climb and descend (or jump) on the right; drag anywhere else to look. */
@@ -61,6 +65,13 @@
   .row output { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
   .row button { width: 48px; padding: 0; font-size: 20px; }
   .row input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--accent); }
+  #placesSection { display: none; }
+  #placesSection.has { display: block; }
+  #placeList { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+  #placeList button { width: 100%; min-height: 44px; text-align: left; font-weight: 600; display: flex; gap: 10px; }
+  #placeList .n { color: var(--accent); min-width: 1.6em; }
+  #placeList .kind { margin-left: auto; color: var(--dim); font-weight: 400; font-size: 13px; }
+  .walkbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
   #panelClose { width: 100%; margin-top: 12px; background: var(--btn-on); border-color: var(--accent); }
   noscript p { position: fixed; inset: auto 16px 16px; margin: 0; padding: 14px; background: #111; color: #fff; border-radius: 12px; }
 </style>
@@ -74,6 +85,7 @@
 </div>
 <pre id="status" aria-live="off">Loading</pre>
 <div id="note" role="status"></div>
+<div id="walk" role="status"></div>
 <div id="hint">Drag or click to look. W A S D move, Shift runs, Space jumps, F flies (E up, Q down), R returns to the start, [ ] change the time, H opens the controls, Tab hides the status.</div>
 <div id="stick" aria-label="Move"><div id="knob"></div></div>
 <div id="height"><button id="upBtn" aria-label="Climb">&#9650;</button><button id="downBtn" aria-label="Descend">&#9660;</button></div>
@@ -83,12 +95,18 @@
   <dl class="keys">
     <dt>W A S D</dt><dd>Walk. Shift runs</dd><dt>Mouse</dt><dd>Drag to look</dd><dt>Space</dt><dd>Jump</dd>
     <dt>F, E, Q</dt><dd>Fly, climb, descend</dd><dt>R</dt><dd>Back to the start</dd>
+    <dt>G</dt><dd>Places: pick a landmark with a click or a number</dd><dt>T, Shift+T</dt><dd>Guided walk: next landmark or skip, stop</dd>
     <dt>1 to 4, [ ]</dt><dd>Time of day, an hour earlier or later</dd><dt>H, Tab</dt><dd>This panel, the status box</dd>
   </dl>
   <dl class="fingers">
     <dt>Left stick</dt><dd>Walk. Push it to the edge to run</dd><dt>Drag</dt><dd>Anywhere else to look around</dd>
     <dt>Jump, Fly</dt><dd>Jump; or fly, then use the arrows to climb and descend</dd>
   </dl>
+  <div id="placesSection">
+    <h3>Places</h3>
+    <ol id="placeList" aria-label="Places to go to"></ol>
+    <div class="walkbtns"><button id="walkBtn">Guided walk</button><button id="walkStopBtn">Stop walk</button></div>
+  </div>
   <h3>Time of day</h3>
   <div class="presets" id="timePresets" role="group" aria-label="Time of day presets">
     <button data-time="0">Dawn</button><button data-time="1">Noon</button><button data-time="2">Dusk</button><button data-time="3">Night</button>

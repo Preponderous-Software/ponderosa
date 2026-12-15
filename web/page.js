@@ -114,7 +114,61 @@
   }
   function goToStart() { if (mod) { mod._pon_go_to_start(); setFlying(false); note("Back at the start"); } }
 
+  /* ---------------------------------------------------------- places and the guided walk (the logic is in places_walk.h) */
+  let places = [], placesMode = false, walkOn = false;
+  const callText = (fn, ...args) => mod.UTF8ToString(fn(...args));
+  function buildPlaces(csv, epsg) {
+    const at = mod.stringToNewUTF8(csv);
+    const n = mod._pon_set_landmarks(at, epsg);
+    mod._free(at);
+    places = n ? JSON.parse(callText(mod._pon_places)) : [];
+    const list = $("placeList");
+    list.textContent = "";
+    places.forEach((p, i) => {
+      const li = document.createElement("li"), b = document.createElement("button");
+      const num = document.createElement("span"), name = document.createElement("span"), kind = document.createElement("span");
+      num.className = "n"; num.textContent = i < 10 ? String((i + 1) % 10) : "";
+      name.textContent = p.name;
+      kind.className = "kind"; kind.textContent = p.kind;
+      b.append(num, name, kind);
+      b.addEventListener("click", () => goToPlace(i));
+      li.append(b);
+      list.append(li);
+    });
+    $("placesSection").classList.toggle("has", places.length > 0);
+  }
+  function goToPlace(i) {
+    if (!mod || i < 0 || i >= places.length) return;
+    note(callText(mod._pon_go_to_place, i));
+    placesMode = false;
+    setPanel(false);
+    canvas.focus();
+  }
+  function togglePlaces() {
+    if (!places.length) { note("There are no landmarks on this map"); return; }
+    if (placesMode) { placesMode = false; setPanel(false); return; }
+    placesMode = true;
+    setPanel(true);
+    $("placeList").firstChild.firstChild.scrollIntoView({block: "nearest"});
+  }
+  function walk(action) {
+    if (!mod) return;
+    const text = callText(mod._pon_walk, action);
+    if (text) note(text);
+    showWalk();
+  }
+  function showWalk() {
+    const w = JSON.parse(callText(mod._pon_walk_state));
+    walkOn = !!w.active;
+    document.body.classList.toggle("walking", walkOn);
+    $("walk").textContent = w.text;
+    $("walkBtn").textContent = walkOn ? "Skip landmark" : "Guided walk";
+    if (w.event) note(w.event);
+    return w.text;
+  }
+
   function setPanel(open) {
+    if (!open) placesMode = false;
     document.body.classList.toggle("panel", open);
     settings.panel = open;
     save();
@@ -154,9 +208,12 @@
       if (e.code === "KeyR") goToStart();
       if (e.code === "Space" && mod) mod._pon_jump();
       if (e.code === "Tab") { e.preventDefault(); setHud(!settings.hud); }
+      if (e.code === "KeyG") togglePlaces();
+      if (e.code === "KeyT") walk(e.shiftKey ? 1 : 0);
+      if (placesMode && /^Digit[0-9]$/.test(e.code)) { goToPlace((Number(e.code.slice(5)) + 9) % 10); return; }
       if (e.code === "KeyH" || e.code === "Slash") setPanel(!document.body.classList.contains("panel"));
       if (e.code === "Escape") setPanel(false);
-      if (/^Digit[1-4]$/.test(e.code)) setTimeOfDay(Number(e.code.slice(5)) - 1);
+      if (/^Digit[1-4]$/.test(e.code) && !placesMode) setTimeOfDay(Number(e.code.slice(5)) - 1);
       if (e.code === "BracketLeft" || e.code === "BracketRight") {
         shiftSun(e.code === "BracketLeft" ? -0.5 : 0.5);
         note(`Time of day ${clockTime()}`);
@@ -227,6 +284,8 @@
     $("panelBtn").addEventListener("click", () => setPanel(!document.body.classList.contains("panel")));
     $("panelClose").addEventListener("click", () => { setPanel(false); canvas.focus(); });
     for (const button of document.querySelectorAll("#timePresets button")) button.addEventListener("click", () => setTimeOfDay(Number(button.dataset.time)));
+    $("walkBtn").addEventListener("click", () => { walk(0); });
+    $("walkStopBtn").addEventListener("click", () => { walk(1); });
     $("earlierBtn").addEventListener("click", () => shiftSun(-1));
     $("laterBtn").addEventListener("click", () => shiftSun(1));
     $("viewLess").addEventListener("click", () => changeView(-1));
@@ -242,11 +301,13 @@
 
   function showStatus() {
     const s = status();
+    const next = showWalk();
     statusEl.textContent =
       `${s.flying ? "Flying" : "Walking"}  ${s.height.toFixed(1)} m up  ${clockTime()}\n` +
       `${s.street ? s.street + "\n" : ""}` +
       `east ${s.east.toFixed(0)}  north ${s.north.toFixed(0)}  facing ${s.yaw.toFixed(0)}\n` +
-      `${s.tiles} tiles, ${s.meshes} meshes${s.waiting ? ", " + s.waiting + " loading" : ""}`;
+      `${s.tiles} tiles, ${s.meshes} meshes${s.waiting ? ", " + s.waiting + " loading" : ""}` +
+      (next ? `\n${next}` : "");
   }
 
   function frame(t, now, dt) {
@@ -288,6 +349,7 @@
     const answer = await fetch("tiles/manifest.txt").catch(() => ({ok: false}));
     if (!answer.ok) throw Object.assign(new Error("The map did not download."), {code: "network"});
     const manifest = await answer.text();
+    const epsg = parseInt((/^epsg\s+(\d+)/m.exec(manifest) || [])[1], 10) || 0;
     latitude = parseFloat((/^latitude\s+(\S+)/m.exec(manifest) || [])[1]) || 40.5877;
     kit = StrataKit.create({
       module: mod, canvas, idleOrbit: false, dprCap: coarse ? 1.5 : 2,
@@ -305,6 +367,11 @@
     mod._free(text);
     if (!started) throw Object.assign(new Error("The map could not be read."), {code: "engine"});
     mod._pon_set_lamps(settings.lamps ? 1 : 0);
+    // The landmarks are optional: a site without the file has no Places panel and no walk.
+    try {
+      const csv = await fetch("tiles/start-landmarks.csv").then((r) => (r.ok ? r.text() : ""));
+      if (csv && epsg) buildPlaces(csv, epsg);
+    } catch (_) { /* no landmarks */ }
     window.ponderosa = {status, kit, settings, night: () => JSON.parse(mod.UTF8ToString(mod._pon_night()))};
     kit.start();
   }

@@ -60,6 +60,7 @@ def main(argv: list[str]) -> int:
     if streets:
         manifest = manifest.rstrip("\n") + "\n" + streets.read_text()
     (out / "tiles" / "manifest.txt").write_text(manifest)
+    shutil.copy(ROOT / "data" / "start-landmarks.csv", out / "tiles" / "start-landmarks.csv")  # the Places panel (G) and the guided walk (T)
     raw = packed = 0
     for tile in sorted(tiles.glob("*.tile")):
         data = tile.read_bytes()
