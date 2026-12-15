@@ -277,6 +277,44 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await phoneTap('#panelClose');
     }
 
+    // Places (G) and the guided walk (T): the landmarks the tiles cover, going to one, and the walk's next/skip/stop text.
+    {
+      const tap = async (sel) => { if (phone) await page.locator(sel).tap(); else await page.locator(sel).click(); await sleep(300); };
+      const settled = () => page.waitForFunction(() => { const s = window.ponderosa.status(); return s.waiting === 0 && Math.abs(s.height - 1.7) < 1.5; }, null, { timeout: 120000 });
+      if (phone) await tap('#panelBtn'); else await page.keyboard.press('KeyG');
+      check(await page.locator('#panel').isVisible() && await page.locator('#placesSection').isVisible(), 'G (or Controls) shows the Places section');
+      const names = await page.locator('#placeList button').evaluateAll((bs) => bs.map((b) => b.children[1].textContent));
+      check(names.length >= 3, `Places lists the landmarks the map covers: ${names.slice(0, 4).join(', ')} (${names.length})`);
+      const before = await status();
+      if (phone) await tap('#placeList li:nth-child(2) button'); else await page.keyboard.press('Digit2');
+      await page.waitForFunction(() => /^At /.test(document.getElementById('note').textContent), null, { timeout: 10000 });
+      check((await page.textContent('#note')) === `At ${names[1]}`, `going to number 2 says "At ${names[1]}"`);
+      check(await page.locator('#panel').isHidden(), 'and closes the panel');
+      await settled();
+      const there = await status();
+      check(Math.hypot(there.east - before.east, there.north - before.north) > 20, `the player moved to the landmark (${before.east} ${before.north} to ${there.east} ${there.north})`);
+      const nextRe = /Next: .+, (\d+ m|[\d.]+ km) (ahead|ahead-right|to your right|behind-right|behind you|behind-left|to your left|ahead-left)/;
+      if (phone) { await tap('#panelBtn'); await tap('#walkBtn'); } else await page.keyboard.press('KeyT');
+      await page.waitForFunction(() => document.body.classList.contains('walking'), null, { timeout: 10000 });
+      const shown = phone ? '#walk' : '#status';
+      // Started on a landmark, the walk reaches it at once and moves on, so wait for the one after.
+      await page.waitForFunction(([sel, here]) => { const t = document.querySelector(sel).textContent; return /Next: /.test(t) && !t.includes('Next: ' + here + ','); }, [shown, names[1]], { timeout: 10000 });
+      const first = (await page.textContent(shown)).match(nextRe);
+      check(first, `T starts the walk: ${first && first[0]}`);
+      if (phone) await tap('#walkBtn'); else await page.keyboard.press('KeyT');
+      await page.waitForFunction((t) => document.getElementById('note').textContent.startsWith('Skipped to ') && document.getElementById('note').style.display === 'block', null, { timeout: 10000 });
+      await page.waitForFunction(([sel, was]) => !document.querySelector(sel).textContent.includes(was), [shown, first[0].split(',')[0]], { timeout: 10000 });
+      const second = (await page.textContent(shown)).match(nextRe);
+      check(second && second[0].split(',')[0] !== first[0].split(',')[0], `T skips to the next landmark: ${second && second[0]}`);
+      if (phone) { await tap('#walkStopBtn'); await tap('#panelClose'); } else await page.keyboard.press('Shift+KeyT');
+      await page.waitForFunction(() => !document.body.classList.contains('walking'), null, { timeout: 10000 });
+      await page.waitForFunction((sel) => !/Next: /.test(document.querySelector(sel).textContent), shown, { timeout: 10000 });
+      check(true, 'Shift+T (or Stop walk) ends the walk and the text goes');
+      check((await page.textContent('#note')) === 'Guided walk stopped', 'and says so');
+      if (!phone) await page.keyboard.press('Escape');
+      await page.focus('#view');
+    }
+
     // Settings: change them, and they are still changed after a reload.
     await phoneTap('#panelBtn');
     const viewBefore = await page.textContent('#viewOut');

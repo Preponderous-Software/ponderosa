@@ -19,7 +19,8 @@ python3 -m http.server 8080 --directory web-site
 `tools/build_site.py` gzips each tile, copies the page and the web kit, and refuses a site that contains a source map
 or a build machine's path. `node web/smoke/smoke.cjs "http://127.0.0.1:8080/?quality=0&reach=250" out` plays it in
 headless Chromium (after `npm ci` in `web/smoke`): first frame, W to walk, a mouse drag to turn, F and E to fly, R to
-return, the time-of-day keys and lamps, the settings and their persistence, and the status panel's text. Add `--phone`
+return, G for Places (the landmark list and travelling to one), T for the guided walk (start, skip, Shift+T to stop),
+the time-of-day keys and lamps, the settings and their persistence, and the status panel's text. Add `--phone`
 for an iPhone 13 profile with real touch events: the stick, a second finger looking, Jump, Fly and the climb arrows,
 and that the controls fit at four phone sizes. The `Browser build` workflow runs the same steps on pull requests; it deploys
 nothing.

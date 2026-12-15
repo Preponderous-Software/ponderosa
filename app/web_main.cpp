@@ -12,8 +12,11 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
+#include "landmarks.h"
 #include "night_view.h"
+#include "places_walk.h"
 #include "sign_view.h"
 #include "street_index.h"
 #include "tile.h"
@@ -43,7 +46,22 @@ struct Game {
     streetkit::NightView night;
     float startYaw = 90;
     int signFrames = 0;
+    // The Places panel (G) and the guided walk (T), as on the desktop: the landmarks the tiles cover, and the walk's logic.
+    std::vector<ponderosa::Landmark> places;
+    ponderosa::GuidedWalk walk;
+    std::string placesJson, walkJson, message, event;
+    bool settling = false;  // just moved to a place: stand on the ground once its tile has arrived
+    float settleHeight = 0;
 };
+
+std::string jsonText(const std::string& in) {
+    std::string out;
+    for (char c : in) {
+        if (c == '"' || c == '\\') out += '\\';
+        if (static_cast<unsigned char>(c) >= 32) out += c;
+    }
+    return out;
+}
 
 Game* game = nullptr;
 
@@ -186,6 +204,11 @@ EMSCRIPTEN_KEEPALIVE const float* pon_step(float dt, float ahead, float right, f
     }
     if (!game->ready && game->placed && startLoaded()) game->ready = true;
     w.look(dyaw, dpitch);
+    if (game->settling && s.walkable(w.x, w.z)) {  // the tile of a place just gone to has come in: stand on its ground
+        if (!game->flying) w.clearOfBuildings(s.solids(), [&](float x, float z) { return s.walkable(x, z); });
+        w.eyeY = s.groundAt(w.x, w.z) + game->settleHeight;
+        game->settling = false;
+    }
     if (s.walkable(w.x, w.z)) {  // false for a moment after a lost context, while tiles come back
         auto walkable = [&](float x, float z) { return s.walkable(x, z); };
         if (game->flying) {
@@ -202,10 +225,98 @@ EMSCRIPTEN_KEEPALIVE const float* pon_step(float dt, float ahead, float right, f
         game->night.setSun(h.sunElevation);  // the page moves the sun through the kit
         game->night.update(s, w, game->flying, static_cast<size_t>(h.tier().maxLights));
     }
+    if (game->walk.active() && !game->settling) {
+        const int reached = game->walk.update(game->places, s.east(w.x), s.north(w.z));
+        if (reached >= 0) {
+            game->event = "Reached " + game->places[static_cast<size_t>(reached)].name;
+            if (game->walk.active()) game->event += ". Next: " + game->places[game->walk.next()].name;
+            else game->event += ": the guided walk is over";
+        }
+    }
     game->night.tick(dt);
     if (game->placed && game->signFrames++ % 15 == 0) game->signs.update(game->manifest.streets, s, w, game->flying);
     aimCamera();
     return game->camera;
+}
+
+// The landmarks file (data/start-landmarks.csv) and the map's EPSG code. Keeps the ones the tiles cover. Returns how many.
+EMSCRIPTEN_KEEPALIVE int pon_set_landmarks(const char* csv, int epsg) {
+    if (!game) return 0;
+    game->places.clear();
+    game->walk.stop();
+    const int zone = ponderosa::utmZoneOfEpsg(epsg);
+    if (zone == 0) return 0;
+    const float size = game->manifest.tileSize;
+    for (const ponderosa::Landmark& m : ponderosa::landmarksFromCsv(csv, zone))
+        if (game->manifest.has({static_cast<int>(std::floor(m.east / size)), static_cast<int>(std::floor(m.north / size))})) game->places.push_back(m);
+    return static_cast<int>(game->places.size());
+}
+
+// The landmarks in the order of the file, as JSON: [{"name":..., "kind":...}, ...].
+EMSCRIPTEN_KEEPALIVE const char* pon_places() {
+    if (!game) return "[]";
+    game->placesJson = "[";
+    for (size_t i = 0; i < game->places.size(); ++i) {
+        if (i) game->placesJson += ",";
+        game->placesJson += "{\"name\":\"" + jsonText(game->places[i].name) + "\",\"kind\":\"" + jsonText(game->places[i].kind) + "\"}";
+    }
+    game->placesJson += "]";
+    return game->placesJson.c_str();
+}
+
+// Goes to landmark i: on foot, to the ground beside it; flying, to the same height above the ground there. Returns its name.
+EMSCRIPTEN_KEEPALIVE const char* pon_go_to_place(int i) {
+    if (!game || !game->stream || i < 0 || static_cast<size_t>(i) >= game->places.size()) return "";
+    const ponderosa::Landmark& p = game->places[static_cast<size_t>(i)];
+    ponderosa::Walker& w = game->walker;
+    ponderosa::Stream& s = *game->stream;
+    game->settleHeight = game->flying ? w.eyeY - s.groundAt(w.x, w.z) : ponderosa::kEyeHeight;
+    w.x = static_cast<float>(p.east - game->origin.ix * static_cast<double>(game->manifest.tileSize));
+    w.z = static_cast<float>((game->origin.iy + 1) * static_cast<double>(game->manifest.tileSize) - p.north);
+    w.hop = w.hopSpeed = 0;
+    game->settling = true;
+    game->message = "At " + p.name;
+    return game->message.c_str();
+}
+
+// T (action 0) starts the guided walk, or skips to the next landmark; Shift+T (action 1) stops it. Returns what to tell the player.
+EMSCRIPTEN_KEEPALIVE const char* pon_walk(int action) {
+    if (!game || !game->stream) return "";
+    ponderosa::GuidedWalk& walk = game->walk;
+    const ponderosa::Walker& w = game->walker;
+    const ponderosa::Stream& s = *game->stream;
+    if (action == 1) {
+        if (!walk.active()) return "";
+        walk.stop();
+        game->message = "Guided walk stopped";
+    } else if (game->places.empty()) {
+        game->message = "There are no landmarks to walk to";
+    } else if (!walk.active()) {
+        walk.start(game->places, s.east(w.x), s.north(w.z));
+        game->message = "Guided walk: " + std::to_string(game->places.size()) + " landmarks, nearest first. T skips one, Shift+T stops";
+    } else if (walk.skip()) {
+        game->message = "Skipped to " + game->places[walk.next()].name;
+    } else {
+        game->message = "That was the last landmark: the guided walk is over";
+    }
+    return game->message.c_str();
+}
+
+// The walk now, as JSON: whether it runs, "Next: <name>, 240 m ahead-left", and a one-off event (a landmark reached), cleared on read.
+EMSCRIPTEN_KEEPALIVE const char* pon_walk_state() {
+    if (!game || !game->stream) return "{}";
+    std::string text;
+    const bool active = game->walk.active();
+    if (active) {
+        const ponderosa::Walker& w = game->walker;
+        const ponderosa::Stream& s = *game->stream;
+        const ponderosa::Landmark& target = game->places[game->walk.next()];
+        const double east = s.east(w.x), north = s.north(w.z);
+        text = ponderosa::nextText(target.name, ponderosa::placeDistance(target, east, north), ponderosa::turnToFace(w.yawDeg, east, north, target.east, target.north));
+    }
+    game->walkJson = std::string("{\"active\":") + (active ? "1" : "0") + ",\"text\":\"" + jsonText(text) + "\",\"event\":\"" + jsonText(game->event) + "\"}";
+    game->event.clear();
+    return game->walkJson.c_str();
 }
 
 EMSCRIPTEN_KEEPALIVE void pon_jump() {
