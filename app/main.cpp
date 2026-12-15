@@ -774,12 +774,16 @@ int main(int argc, char** argv) {
     auto overlay = [&]() -> bool {
         if (bigMap) return drawBigMap();
         const float yellow[4] = {1, 0.9f, 0.5f, 1};
-        if (noteLeft > 0 && !writeLines((static_cast<float>(w) - static_cast<float>(note.size()) * kGlyph) / 2, static_cast<float>(h) - 48, note, yellow))
-            return false;
+        if (noteLeft > 0) {  // above the corner minimap when it is wide enough to run under it
+            const float noteW = static_cast<float>(note.size()) * kGlyph, noteX = (static_cast<float>(w) - noteW) / 2, noteY = static_cast<float>(h) - 48;
+            const bool mapUp = minimap && !overview.empty();
+            if (!writeLines(noteX, mapUp ? ponderosa::aboveMinimap(w, h, noteX, noteW, noteY, kLineGap) : noteY, note, yellow)) return false;
+        }
         if (!problem.empty()) {  // stays up: the tile is not coming back
             const float orange[4] = {1, 0.55f, 0.3f, 1};
             const size_t width = std::max(problem.find('\n'), problem.size() - problem.find('\n') - 1);
-            const StrataRect strip{(static_cast<float>(w) - static_cast<float>(width) * kGlyph) / 2 - 8, static_cast<float>(h) - 110, static_cast<float>(width) * kGlyph + 16, 2 * kLineGap + 10, {0, 0, 0, 0.75f}};
+            StrataRect strip{(static_cast<float>(w) - static_cast<float>(width) * kGlyph) / 2 - 8, static_cast<float>(h) - 110, static_cast<float>(width) * kGlyph + 16, 2 * kLineGap + 10, {0, 0, 0, 0.75f}};
+            if (minimap && !overview.empty()) strip.y = ponderosa::aboveMinimap(w, h, strip.x, strip.width, strip.y, strip.height);
             if (!check(strata_submit_rects(engine, &strip, 1), "problem strip") || !writeLines(strip.x + 8, strip.y + 6, problem, orange)) return false;
         }
         if (!a.headless && !mouseHeld && !placesOpen) {
