@@ -42,6 +42,7 @@ constexpr const char* kHelpText =
     "E Q Ctrl   fly up / down\n"
     "1-4 [ ]    time of day\n"
     "R          to start (again: undo)\n"
+    "N          start screen\n"
     "P B        screenshot / bookmark\n"
     "M          map (Shift: large map)\n"
     "Tab        status panel on / off\n"

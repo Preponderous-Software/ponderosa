@@ -1,0 +1,21 @@
+# A bookmark saved in play is listed after N, and picking it travels back there; settings and bookmarks survive the round trip.
+# tiles: named
+# args: --east 0 --north 0
+0 key b
+0 expect bookmarks 1
+0 expect status ~ N shows the start screen
+5 down w
+5 down shift
+305 up shift
+305 up w
+310 key n
+310 expect screen start
+310 expect rows ~ Bookmark 1 near Test Street
+310 expect bookmarks 1
+310 key up
+320 expect picked_label ~ Bookmark 1
+320 key enter
+320 expect screen play
+320 expect status ~ Starting at Bookmark 1
+320 expect from_start_m < 1
+320 expect bookmarks 1

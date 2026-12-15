@@ -30,7 +30,7 @@ county and then the state. It is rendered with [Strata](https://github.com/Prepo
 Each launch opens on a map of the whole city, drawn from the overview, with the landmarks pinned on it and a red cross
 where the last run ended. **Enter** continues from there, **S** starts at Old Town, **1** to **9** pick a landmark,
 **Up** and **Down** move through the list (hovering a pin or a row chooses it too), and a click anywhere on the map
-starts there. **Esc** quits. The places are in `data/start-landmarks.csv` (name, latitude, longitude, kind, source), which
+starts there. **Esc** quits. While playing, **N** brings the screen back (the first row, Continue, keeps you where you stand). The places are in `data/start-landmarks.csv` (name, latitude, longitude, kind, source), which
 the download carries as `tiles/start-landmarks.csv`; start options such as `--east` or `--fly` skip the screen.
 `--headless --start-screen --screenshot FILE` renders it without a window, `--east`/`--north` standing in for where the
 last run ended and `--start-pick N` for the chosen row.
@@ -67,6 +67,7 @@ the same):
 | E Q Ctrl | fly up / down |
 | 1-4 [ ] | time of day |
 | R | to start (again: undo) |
+| N | start screen |
 | P B | screenshot / bookmark |
 | M | map (Shift: large map) |
 | Tab | status panel on / off |
@@ -97,6 +98,7 @@ What the keys do in more detail:
 | M | Show or hide the minimap in the corner (remembered). |
 | Shift+M, or a click on the minimap | Open the map large. Drag it or use the arrow keys to move it; the wheel, `=` and `-` zoom (`0` puts it back); a click on a spot, a click on a landmark's name, or its number key (1 to 9) takes you there, on foot and facing as you were. Esc or M closes it. |
 | G | Places: the same numbered list of landmarks as the start screen. A number key (1 to 9, 0 for the tenth), a click, Enter or Space takes you to the one chosen; the arrow keys choose, T starts the guided walk, Esc or G closes. |
+| N | The start screen again, without reloading the city: the street search (`/`), the landmarks, your bookmarks and the map. The first row, Continue, keeps you where you stood, facing as you were; settings and bookmarks are kept. Esc there quits. |
 | T | Guided walk: visits every landmark, nearest first from where you stand, then each next-nearest. The panel says how far the next one is and which way ("Next: Library Park, 240 m ahead-left"); within 25 m it counts as reached and shows its name. T again skips to the next, Shift+T stops. Works on foot and flying. |
 | Tab | Hide the status panel (speed, height, view, facing, clock, tiles loaded, frame rate). |
 | Backspace | Put every setting back to its default. Press it again straight away to undo. |

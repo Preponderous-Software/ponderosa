@@ -1,0 +1,25 @@
+# N in play opens the start screen again; its first row, Continue, keeps the player where they stood, facing as they were.
+# tiles: named
+# args: --east 0 --north 0
+0 expect screen play
+5 down w
+5 down shift
+305 up shift
+305 up w
+305 down left
+330 up left
+340 expect from_start_m > 5
+340 expect east near 14.29 0.05
+340 expect yaw near 2.5 0.05
+340 key n
+340 expect screen start
+340 expect rows ~ Continue where you left off
+340 expect picked 0
+340 expect mouse_held false
+# Enter is Continue: the same spot and the same facing, nothing reloaded.
+350 key enter
+350 expect screen play
+350 expect status ~ Continuing where you left off
+350 expect from_start_m > 5
+350 expect east near 14.29 0.05
+350 expect yaw near 2.5 0.05

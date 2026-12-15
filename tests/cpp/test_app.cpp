@@ -87,7 +87,7 @@ static void testTimePresets() {
     int lines = 0;
     std::istringstream help(ponderosa::kHelpText);
     for (std::string line; std::getline(help, line); ++lines) CHECK(line.size() <= 33);
-    CHECK(lines == 24);
+    CHECK(lines == 25);
     CHECK(std::string(ponderosa::kHelpText).find("large map") != std::string::npos);  // Shift+M is listed, not only in a status line
 }
 
