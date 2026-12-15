@@ -90,6 +90,33 @@ static void testTimePresets() {
     CHECK(std::string(ponderosa::kHelpText).find("large map") != std::string::npos);  // Shift+M is listed, not only in a status line
 }
 
+// The README's Controls table is the help panel, word for word: a key renamed in one place fails here until the other follows.
+static void testReadmeControlsMatchHelp() {
+    std::ifstream in(std::string(PONDEROSA_SOURCE_DIR) + "/README.md");
+    CHECK(in.good());
+    std::vector<std::string> readme;
+    bool inside = false;
+    for (std::string line; std::getline(in, line);) {
+        if (line.find("<!-- controls:end -->") != std::string::npos) inside = false;
+        if (inside && line.rfind("| ", 0) == 0 && line != "| Key | What it does |") readme.push_back(line);
+        if (line.find("<!-- controls:begin -->") != std::string::npos) inside = true;
+    }
+    std::vector<std::string> help;
+    std::istringstream text(ponderosa::kHelpText);
+    for (std::string line; std::getline(text, line);) {
+        const size_t gap = line.find("  ");  // the key column ends at the first double space
+        CHECK(gap != std::string::npos);
+        if (gap == std::string::npos) continue;
+        const size_t desc = line.find_first_not_of(' ', gap);
+        help.push_back("| " + line.substr(0, gap) + " | " + line.substr(desc) + " |");
+    }
+    CHECK(readme.size() == help.size());
+    for (size_t i = 0; i < std::min(readme.size(), help.size()); ++i) {
+        if (readme[i] != help[i]) std::fprintf(stderr, "README controls row %zu: \"%s\" but the help says \"%s\"\n", i + 1, readme[i].c_str(), help[i].c_str());
+        CHECK(readme[i] == help[i]);
+    }
+}
+
 static void testLandmarks() {
     // The projection agrees with the map's own start point (40.5877, -105.0761 is UTM 13N 493560, 4492992).
     double e = 0, n = 0;
@@ -793,6 +820,7 @@ int main() {
     testStartAlongStreet();
     testPlacesWalk();
     testTimePresets();
+    testReadmeControlsMatchHelp();
     testStartMap();
     testWalking();
     testFiles();

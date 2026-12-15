@@ -74,12 +74,22 @@ no page ever downloads the city. What changes is hosting and size, which are dec
   public street data for the small test area, appended by `build_site.py --streets`.
 - **Phones:** a stick (the rim runs), drag anywhere else to look, Jump, Fly with climb and descend arrows; the drawing
   buffer is capped at 1.5x on a touch screen.
-- **Time of day:** 1 to 4 (Dawn, Noon, Dusk, Night), `[` and `]` for half an hour, and buttons in the Controls panel (H).
-  Lamps light at night through streetkit's `NightView`.
+- **Keys:** W A S D move (Shift runs), Space jumps, F flies with E up and Q down, R returns to the start, Tab hides the
+  status box, H (or `/`) opens the Controls panel and Esc closes it. Dragging with the mouse looks around.
+- **Places (G) and the guided walk (T):** G lists the landmarks from `tiles/start-landmarks.csv` (a number key, 1 to 9 and
+  0 for the tenth, or a click, travels to one); T starts the guided walk (nearest landmark first), T again skips to the
+  next one, Shift+T stops it. A site without the landmarks file has neither. The same list and buttons are in the Controls panel.
+- **Time of day:** 1 to 4 (Dawn, Noon, Dusk, Night), `[` and `]` for half an hour, and buttons in the Controls panel (H)
+  for an hour. Lamps light at night through streetkit's `NightView`, and a checkbox in the panel turns them off.
 - **Settings** (view distance, look sensitivity, invert, lamps, status box, panel) are kept in the browser's
-  `localStorage`; `?reach=` overrides the view distance for one visit.
+  `localStorage`; the view distance is 100 to 1,200 m (400 m by default), changed in steps of 50 in the panel.
+  `?reach=` overrides it for one visit.
+- **When a tile does not download:** each tile is tried three times, then again after 5 s, 10 s, 20 s ... up to a minute,
+  with the note "Part of the map did not download. Trying again." If the map cannot be fetched at all before the first
+  frame (the first tiles still failing after a few rounds), the page says "The map did not download." and links to the project instead of showing an empty view.
+  A browser without `DecompressionStream` (Safari before 16.4) gets "This browser is too old to open the map."
 
 ## Not in this build
 
-The places panel and guided walk, the corner and large maps, bookmarks and share links are desktop-only for now. Old Town
+The corner and large maps, the start screen, street search and bookmarks are desktop-only for now. Old Town
 Walk's `web/page.js` has working versions of most of them on the same engine calls, and is the model for adding them.

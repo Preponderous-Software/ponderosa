@@ -19,9 +19,11 @@ county and then the state. It is rendered with [Strata](https://github.com/Prepo
 | | |
 |---|---|
 | ![Old Town from 60 m, with a tower and tree-lined streets](docs/images/downtown.png) | ![A tree-lined street in Old Town seen from a low flight](docs/images/street.png) |
-| ![Blocks of houses in a grid from 80 m](docs/images/neighbourhoods.png) | ![The status panel over a park and lakes, flying at 300 m](docs/images/panel.png) |
+| ![The start screen: a map of the city with landmarks pinned, a red cross where the last run ended, and the list of places](docs/images/start-screen.png) | ![The Places panel (G) listing thirteen landmarks over Old Town seen from the air](docs/images/places.png) |
 
-*Rendered by the real viewer from a citywide build, with the view at 1,500 m. Map data © OpenStreetMap contributors (ODbL); elevation and lidar courtesy of the USGS.*
+![The status panel, the guided walk's next stop and the corner minimap over downtown, flying at 90 m](docs/images/guided-walk.png)
+
+*Rendered by the real viewer from a citywide build. Map data © OpenStreetMap contributors (ODbL); elevation and lidar courtesy of the USGS.*
 
 ## Start screen
 
@@ -45,32 +47,56 @@ facing the way it was saved, or **Delete** to remove it. They live in the settin
 
 ## Controls
 
-Press **H** in the window to see the controls at any time.
+Press **H** in the window to see the controls at any time. This table is that list, word for word (a test keeps the two
+the same):
 
+<!-- controls:begin -->
 | Key | What it does |
 |---|---|
-| WASD | Move. On foot you stop at walls; in the air you follow your view. |
-| Mouse or arrow keys | Look |
-| Shift | Go four times faster |
-| Mouse wheel, or Page Up and Page Down | Set your speed: 5 to 800 m/s flying, 0.7 to 14 m/s on foot |
-| `-` and `=` | Shorten or lengthen the view: 200 to 1,500 m of detailed tiles, 700 m by default |
-| `,` and `.` | Mouse sensitivity |
-| 9 and 0 | Field of view, 40 to 110 degrees |
-| I | Invert the mouse's up and down |
-| Z | Hold to zoom in on something far away |
-| Space | Jump. In the air, Space climbs. |
-| F | Fly, or land on the ground outside any building |
-| E or Space, Q or Ctrl | Climb and descend while flying |
-| R | Back to where you started. R again straight away goes back to where you were |
-| G | List the landmarks (the same numbered list as the start screen). A number key (1 to 9, 0 for the tenth), a click or Enter takes you to one, on foot or flying; the arrow keys choose, T starts the guided walk, Esc or G closes. |
+| WASD | move |
+| mouse | look (arrows too) |
+| Shift | go four times faster |
+| wheel PgUp PgDn | slower / faster |
+| - = | shorter / longer view |
+| , . | mouse sensitivity |
+| 9 0 | field of view |
+| I | invert mouse |
+| Z | hold to zoom |
+| Space | jump (flying: up) |
+| F | fly / land |
+| E Q Ctrl | fly up / down |
+| 1-4 [ ] | time of day |
+| R | to start (again: undo) |
+| P B | screenshot / bookmark |
+| M | map (Shift: large map) |
+| Tab | status panel on / off |
+| Backspace | reset (again to undo) |
+| G T | places / guided walk |
+| H | hide this help |
+| Esc | free mouse (2x: quit) |
+<!-- controls:end -->
+
+What the keys do in more detail:
+
+| Key | |
+|---|---|
+| WASD | On foot you stop at walls; in the air you move the way you look. |
+| Shift | Four times as fast flying (80 m/s at the default speed of 20); about three and a half times walking (5 m/s). |
+| Mouse wheel, Page Up, Page Down | Set your speed: 5 to 800 m/s flying, 0.7 to 14 m/s on foot. |
+| `-` and `=` | Shorten or lengthen the view: 200 to 1,500 m of detailed tiles in steps of 100, 700 m by default. |
+| `,` and `.` | Mouse sensitivity. |
+| 9 and 0 | Field of view, 40 to 110 degrees. |
+| F | Fly, or land on the ground outside any building. Flying is limited to 400 m above the ground. |
+| R | Back to where you started. R again straight away goes back to where you were. |
+| 1, 2, 3, 4 | Jump to dawn, noon, dusk or night. Hold `[` or `]` to move the time of day on or back. |
+| P | Save a screenshot as `ponderosa-000.png` (then 001, ...) in the folder the program was started from. |
+| B | Save this spot as a bookmark (up to 20, named Bookmark 1, 2, ...). They are listed on the start screen. |
+| M | Show or hide the minimap in the corner (remembered). |
+| Shift+M, or a click on the minimap | Open the map large. Drag it or use the arrow keys to move it; the wheel, `=` and `-` zoom (`0` puts it back); a click on a spot, a click on a landmark's name, or its number key (1 to 9) takes you there, on foot and facing as you were. Esc or M closes it. |
+| G | Places: the same numbered list of landmarks as the start screen. A number key (1 to 9, 0 for the tenth), a click, Enter or Space takes you to the one chosen; the arrow keys choose, T starts the guided walk, Esc or G closes. |
 | T | Guided walk: visits every landmark, nearest first from where you stand, then each next-nearest. The panel says how far the next one is and which way ("Next: Library Park, 240 m ahead-left"); within 25 m it counts as reached and shows its name. T again skips to the next, Shift+T stops. Works on foot and flying. |
-| 1, 2, 3, 4 | Jump to dawn, noon, dusk or night |
-| `[` and `]` | Move the time of day |
-| P | Save a screenshot |
-| M | Show or hide the minimap in the corner (remembered). Shift+M, or a click on the minimap, opens the map large, where a click on a spot or on a numbered landmark takes you there, on foot and facing as you were. Esc or M closes it |
-| B | Save this spot as a bookmark (up to 20, named Bookmark 1, 2, ...) |
-| Tab | Hide the status panel |
-| Backspace | Put every setting back to its default. Press it again straight away to undo |
+| Tab | Hide the status panel (speed, height, view, facing, clock, tiles loaded, frame rate). |
+| Backspace | Put every setting back to its default. Press it again straight away to undo. |
 | Esc | Free the mouse. A click takes it back, and Esc again quits. |
 
 Flying stops at the edge of the overview, up to 400 m above the ground, and you can only land where there are tiles.
@@ -127,9 +153,16 @@ Headless:
 ```sh
 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe ./build/app/ponderosa --headless --yaw 90 --walk-ahead 30 --screenshot out.png
 ./build/app/ponderosa --headless --radius 300 --pass-east -900 --bench 20
+./build/app/ponderosa --headless --bench 120 --bench-walk --upload-budget 2    # frame stats while a walk streams tiles
+./build/app/ponderosa --headless --hud --minimap --screenshot out.png          # the panel and corner map drawn on the frame
+./build/app/ponderosa --headless --places --screenshot out.png                 # the Places panel (--guided starts the guided walk)
+./build/app/ponderosa --headless --start-screen --start-pick 3 --screenshot out.png   # the start screen
 ```
 
-`--pass-east` and `--pass-north` move straight through everything and fail if no tile unloaded.
+`--pass-east` and `--pass-north` move straight through everything and fail if no tile unloaded. `--bench N` turns once
+round over N frames and prints the mean, median, 95th percentile and worst frame time with the draw calls and tile
+loads; `--bench-walk` walks ahead meanwhile, and `--upload-budget MS` sets how many milliseconds of a tile's upload one
+frame may spend (2 by default; 0 uploads a whole tile at once). `ponderosa --help` lists every option.
 
 Scripted input: `ponderosa --script FILE` plays key presses and clicks into the real event loop with no window, checks
 `expect` lines and prints the final state as JSON, so the start screen, street search, bookmarks, the large map, Places,
@@ -171,8 +204,9 @@ From the whole-city build on 2026-12-12: 889 tiles, about 222 km².
 
 ## Limits of this spike
 
-- Everything loads on the main thread, one tile a frame.
-- There is no level of detail, so a distant tile costs what a near one does.
+- Tiles are read and decoded on a worker thread, but each is uploaded to the graphics card on the main thread, a few
+  milliseconds a frame and at most one tile at a time, so a heavy tile still shows as a short hitch.
+- There is no level of detail for buildings and ground: a distant tile costs what a near one does. Only trees thin out with distance.
 - Colorado spans UTM zones 12 and 13. One zone stretched across the state will need checking before the state stage.
 - Multipolygon holes in buildings are ignored.
 - Water is only a colour, and you can walk on it.
