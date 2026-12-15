@@ -48,7 +48,10 @@ constexpr const char* kHelpText =
     "Backspace  reset (again to undo)\n"
     "G T        places / guided walk\n"
     "H          hide this help\n"
-    "Esc        free mouse (2x: quit)";
+    "Esc        free mouse (2x: quit)\n"
+    "Pad sticks  move / look\n"
+    "Pad A Y X  jump / fly / places\n"
+    "Pad Start Back  help / large map";
 
 // A spot the player saved with B: metres east and north of the map's start point (as the last spot is), and the way
 // they faced. The number is its name ("Bookmark 3") and its place in the file.

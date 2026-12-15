@@ -1,0 +1,23 @@
+# The right stick looks: right turns right, up looks up, invert flips up and down, and the dead zone holds still.
+# args: --east 0 --north 0 --yaw 0 --pitch 0
+0 key h
+0 pad axis rightx 0.1
+30 expect yaw 0
+# A second at full right is about 140 degrees at the default sensitivity.
+30 pad axis rightx 1
+90 pad axis rightx 0
+90 expect yaw > 100
+90 expect yaw < 180
+# Left comes back.
+100 pad axis rightx -1
+160 pad axis rightx 0
+160 expect yaw > 340
+# Up looks up (pitch grows)...
+170 pad axis righty -1
+230 pad axis righty 0
+230 expect pitch > 30
+# ...and the invert setting (I) flips it.
+240 key i
+240 pad axis righty -1
+300 pad axis righty 0
+300 expect pitch < 20

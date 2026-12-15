@@ -31,6 +31,9 @@ each after the events before it were handled; frame N's movement happens after i
 | `click row N` | click row N (from 0) of the start screen's list |
 | `click map FX FY` | click a spot on the map that is up (the start screen's or the large map), as fractions (0 to 1) of it |
 | `move X Y`, `wheel Y` | mouse move, scroll |
+| `pad axis NAME V` | set a controller stick or trigger (`leftx lefty rightx righty lt rt`; sticks -1 to 1, up and left negative, triggers 0 to 1) until the next `pad axis` |
+| `pad button NAME`, `pad down NAME`, `pad up NAME` | a controller button, tapped for a frame, or held and let go (`a b x y lb rb back start ls rs dpup dpdown dpleft dpright`) |
+| `pad connect [NAME]`, `pad disconnect` | plug a controller in (the status line says so) or out |
 | `expect FIELD ...` | check the state (below) |
 | `dump` | print the state as JSON now |
 | `quit` | close the window |
@@ -44,9 +47,11 @@ Key names: `a`-`z`, `0`-`9`, `enter`, `esc`, `backspace`, `delete`, `tab`, `spac
 Fields: `frame screen searching query rows row_count picked picked_label east north yaw pitch height from_start_m mode
 time panel minimap hud mouse_held walk_active walk_stop walk_next walk_count place_sel place_count nearest_place nearest_place_m
 street status status_visible settings_undo start_undo bookmarks settings walk_speed fly_speed view_radius fov
-sensitivity invert_look`.
+sensitivity invert_look pad`.
 
-`screen` is `start` or `play`. `rows` is the start screen's list, every label joined with ` | `, and `picked` the chosen
+`pad` is the name a `pad connect` gave, empty with none connected. A controller step feeds the same code the real controller does
+(`app/gamepad.h`): the sticks are read each frame, and a button press becomes the key press it stands for, handled with the next
+frame's events, so check its result a frame later. `screen` is `start` or `play`. `rows` is the start screen's list, every label joined with ` | `, and `picked` the chosen
 row from 0 (`picked_label` its label); while the street search is open it is the matching streets. `east` and `north` are
 metres from the map's usual start, `from_start_m` the distance from where R goes, `mode` is walk or fly, `panel` is
 none, help, bigmap or places, `walk_stop` is the guided walk's stop from 0 (-1 when there is none), `walk_next` the landmark it heads for, `street` is the

@@ -74,6 +74,9 @@ the same):
 | G T | places / guided walk |
 | H | hide this help |
 | Esc | free mouse (2x: quit) |
+| Pad sticks | move / look |
+| Pad A Y X | jump / fly / places |
+| Pad Start Back | help / large map |
 <!-- controls:end -->
 
 What the keys do in more detail:
@@ -98,6 +101,26 @@ What the keys do in more detail:
 | Tab | Hide the status panel (speed, height, view, facing, clock, tiles loaded, frame rate). |
 | Backspace | Put every setting back to its default. Press it again straight away to undo. |
 | Esc | Free the mouse. A click takes it back, and Esc again quits. |
+
+### Game controller
+
+A game controller works as well as the keyboard and mouse (any one SDL3 knows as a gamepad: Xbox, PlayStation, Switch Pro and
+the like). Plugging one in or out is noticed at once, and the status line says "Controller connected: NAME" for a moment. A
+button does what its key does, so each rule is the same as above.
+
+| Controller | What it does |
+|---|---|
+| Left stick | Walk and strafe: a half push is a slower walk, and a small wobble inside the dead zone does nothing |
+| Right stick | Look (the mouse sensitivity and invert settings apply) |
+| Left trigger, right trigger or left stick click | Run (Shift) |
+| A | Jump. In the air, A climbs |
+| Y | Fly, or land (F) |
+| Right and left bumper | Climb and descend while flying |
+| D-pad up and down | Faster and slower (Page Up, Page Down) |
+| X | List the landmarks (G) |
+| Start | Show or hide the controls (H) |
+| Back (View) | Open the large map (Shift+M); Back or B closes it. On the map the d-pad pans and the bumpers zoom. |
+| D-pad or left stick, A, B | In a list (the start screen, Places, street search results, bookmarks): move, choose, and back out. B closes Places and the street search; on the start screen X opens the street search. |
 
 Flying stops at the edge of the overview, up to 400 m above the ground, and you can only land where there are tiles.
 A longer view costs frames, and the panel in the corner shows the frame rate as you change it.

@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "gamepad.h"
+
 namespace ponderosa {
 
 struct ScriptStep {
@@ -105,6 +107,14 @@ inline bool parseScript(const std::string& text, std::vector<ScriptStep>& out, s
             if (n != 2) return fail("move takes x y");
         } else if (v == "wheel") {
             if (n != 1) return fail("wheel takes one amount");
+        } else if (v == "pad") {
+            double d;
+            PadState scratch;
+            const std::string what = n ? s.args[0] : std::string();
+            const bool axis = n == 3 && what == "axis" && padAxisForName(scratch, lower(s.args[1])) && asNumber(s.args[2], d);
+            const bool button = n == 2 && (what == "button" || what == "down" || what == "up") && padButtonForName(lower(s.args[1]));
+            const bool plug = (what == "connect" && n >= 1) || (what == "disconnect" && n == 1);
+            if (!axis && !button && !plug) return fail("pad takes axis NAME VALUE, button NAME, down NAME, up NAME, connect [NAME] or disconnect");
         } else if (v == "expect") {
             if (n < 2) return fail("expect takes a field and what it should be");
         } else if (v == "dump" || v == "quit") {

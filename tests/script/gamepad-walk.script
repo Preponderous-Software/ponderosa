@@ -1,0 +1,35 @@
+# A game controller (`pad` steps): the left stick walks, the right stick looks, a trigger runs, and the dead zone holds still.
+# args: --east 0 --north 0 --yaw 180
+0 key h
+0 pad connect Test Pad
+1 expect status ~ Controller connected: Test Pad
+1 expect pad Test Pad
+# Inside the dead zone nothing moves.
+5 pad axis lefty -0.15
+65 expect from_start_m < 0.01
+# Full forward for two seconds, at the walking speed.
+65 pad axis lefty -1
+185 pad axis lefty 0
+185 expect from_start_m > 2
+185 expect from_start_m < 4
+# Let go: it stops.
+200 dump
+260 expect from_start_m > 2
+# A half push is slower than a full one (a stick is analogue): the curve makes it about a third.
+270 key r
+280 pad axis lefty -0.6
+400 pad axis lefty 0
+400 expect from_start_m > 0.4
+400 expect from_start_m < 1.8
+# Running (the left trigger) is faster than walking.
+410 key r
+420 pad axis lefty -1
+420 pad axis lt 0.9
+540 pad axis lefty 0
+540 pad axis lt 0
+540 expect from_start_m > 5
+# Backwards and sideways move too: pushing down walks backwards.
+550 key r
+560 pad axis lefty 1
+620 pad axis lefty 0
+620 expect from_start_m > 0.8

@@ -78,6 +78,8 @@ endif()
 add_executable(ponderosa app/main.cpp)
 find_package(Threads REQUIRED)  # the tile reader
 target_link_libraries(ponderosa PRIVATE ponderosa_tiles strata::static Threads::Threads)
+# The controller is read through SDL3's gamepad API (app/gamepad_sdl.h); Strata links SDL3 privately, so its headers are named here.
+target_link_libraries(ponderosa PRIVATE SDL3::Headers)
 if(WIN32)
   target_link_libraries(ponderosa PRIVATE user32)  # the message box that says why the viewer stopped
 endif()
@@ -90,6 +92,12 @@ add_executable(test_app tests/cpp/test_app.cpp)
 target_link_libraries(test_app PRIVATE ponderosa_tiles strata::static Threads::Threads)  # strata for the header the reader shares with the stream
 target_compile_definitions(test_app PRIVATE PONDEROSA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME app_units COMMAND test_app)
+# The controller reader against an SDL virtual gamepad (no hardware, no window).
+add_executable(test_pad_sdl tests/cpp/test_pad_sdl.cpp)
+target_include_directories(test_pad_sdl PRIVATE app)
+target_link_libraries(test_pad_sdl PRIVATE SDL3::SDL3-static)
+add_test(NAME pad_sdl COMMAND test_pad_sdl)
+set_tests_properties(pad_sdl PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 # Headless render (needs build/tiles from `uv run ponderosa build`), passing through enough tiles to unload some.
 add_test(NAME render_fly
   COMMAND $<TARGET_FILE:ponderosa> --headless --width 640 --height 360 --fly --altitude 120 --yaw 90 --pitch -35 --walk-ahead 3
