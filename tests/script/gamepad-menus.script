@@ -1,0 +1,39 @@
+# The d-pad and A and B in the lists: the start screen, Places, the large map.
+# tiles: named
+# args: --east 0 --north 0
+0 key h
+0 expect panel none
+# X is G (Places); the d-pad moves the highlight; B closes it.
+10 pad button x
+20 expect panel places
+20 expect place_sel 0
+20 pad button dpdown
+30 pad button dpdown
+40 expect place_sel 2
+40 pad button dpup
+50 expect place_sel 1
+50 pad button b
+60 expect panel none
+# A on the highlighted one travels there and closes the panel.
+70 pad button x  # the highlight is where it was left (1), so one down is 2
+80 pad button dpdown
+90 pad button a
+100 expect panel none
+100 expect nearest_place 3
+100 expect nearest_place_m < 70
+100 expect status ~ At Lincoln Center
+# The left stick scrolls a list as the d-pad does.
+110 pad button x
+120 pad axis lefty 1
+130 pad axis lefty 0
+130 expect place_sel > 0
+140 pad button b
+# Back opens the large map, Back again closes it; B closes it too.
+150 pad button back
+160 expect panel bigmap
+160 pad button back
+170 expect panel none
+170 pad button back
+180 expect panel bigmap
+180 pad button b
+190 expect panel none

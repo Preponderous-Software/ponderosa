@@ -1,0 +1,21 @@
+# Y flies and lands, the shoulders climb and descend, A rises in flight, Start toggles the help.
+# args: --east 0 --north 0
+0 key h
+0 expect mode walk
+10 pad button y
+20 expect mode fly
+# A shoulder climbs (right) or descends (left) while flying.
+30 pad down rb
+90 pad up rb
+90 expect height > 5
+100 dump
+100 pad down lb
+130 pad up lb
+130 expect height < 60
+140 pad button y
+150 expect mode walk
+# Start brings the help back, and again hides it.
+160 pad button start
+170 expect panel help
+180 pad button start
+190 expect panel none

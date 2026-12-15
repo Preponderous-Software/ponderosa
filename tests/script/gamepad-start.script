@@ -1,0 +1,21 @@
+# The start screen with a controller: the d-pad moves the pick, A starts there, B does not quit.
+# tiles: named
+0 expect screen start
+0 expect picked 0
+10 pad button dpdown
+20 expect picked 1
+20 pad button dpdown
+30 expect picked 2
+30 pad button dpup
+40 expect picked 1
+# B on the list does nothing (Esc there would quit the program).
+50 pad button b
+60 expect screen start
+# X opens the street search, B closes it, A picks.
+70 pad button x
+80 expect searching true
+80 pad button b
+90 expect searching false
+90 expect screen start
+100 pad button a
+110 expect screen play

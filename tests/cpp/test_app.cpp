@@ -10,6 +10,7 @@
 
 #include <fstream>
 #include <sstream>
+#include "gamepad.h"
 #include "load_pacer.h"
 #include "big_map.h"
 #include "landmarks.h"
@@ -86,7 +87,7 @@ static void testTimePresets() {
     int lines = 0;
     std::istringstream help(ponderosa::kHelpText);
     for (std::string line; std::getline(help, line); ++lines) CHECK(line.size() <= 33);
-    CHECK(lines == 21);
+    CHECK(lines == 24);
     CHECK(std::string(ponderosa::kHelpText).find("large map") != std::string::npos);  // Shift+M is listed, not only in a status line
 }
 
@@ -807,7 +808,97 @@ static void testStartAlongStreet() {
     CHECK(std::fabs(yaw - 180) < 1e-3 && std::fabs(north - 390 + 20) < 1e-6);
 }
 
+static void testGamepad() {
+    using namespace ponderosa;
+    // The dead zone: nothing inside it, and the speed starts from zero at its edge (no jump when the stick leaves it).
+    CHECK(shapeStick(0.15f, 0.1f).x == 0 && shapeStick(0.15f, 0.1f).y == 0);
+    CHECK(shapeStick(0.2f, 0).x == 0);
+    CHECK(shapeStick(0.21f, 0).x > 0 && shapeStick(0.21f, 0).x < 0.01f);
+    // Full deflection is full speed, in any direction, and a diagonal is never longer than 1 (a square gate's corner).
+    CHECK(std::fabs(shapeStick(1, 0).x - 1) < 1e-5f);
+    CHECK(std::fabs(shapeStick(0, -1).y + 1) < 1e-5f);
+    const Stick corner = shapeStick(1, 1);
+    CHECK(std::fabs(std::hypot(corner.x, corner.y) - 1) < 1e-5f);
+    // The direction survives the curve.
+    const Stick diagonal = shapeStick(0.6f, -0.6f);
+    CHECK(std::fabs(diagonal.x + diagonal.y) < 1e-6f && diagonal.x > 0);
+    // The curve is gentler than linear in the middle and rises with the stick.
+    CHECK(shapeStick(0.6f, 0).x < (0.6f - kStickDeadZone) / (1 - kStickDeadZone));
+    CHECK(shapeStick(0.5f, 0).x < shapeStick(0.7f, 0).x);
+    // Left stick up is ahead; right is right; a trigger or the stick click runs; A jumps; the shoulders climb and descend.
+    PadState s;
+    s.leftY = -1;
+    CHECK(padFrame(s, 0.15f, false).ahead > 0.99f);
+    s = {};
+    s.leftX = 0.8f;
+    CHECK(padFrame(s, 0.15f, false).right > 0.5f && padFrame(s, 0.15f, false).ahead == 0);
+    s = {};
+    CHECK(!padFrame(s, 0.15f, false).run);
+    s.rightTrigger = 0.9f;
+    CHECK(padFrame(s, 0.15f, false).run);
+    s = {};
+    s.buttons = kPadLeftStick | kPadA | kPadRightShoulder;
+    PadFrame f = padFrame(s, 0.15f, false);
+    CHECK(f.run && f.jump && f.climb && !f.descend);
+    // Look: right turns right, stick up looks up, invert flips the pitch only; the sensitivity setting scales both.
+    s = {};
+    s.rightX = 1, s.rightY = -1;
+    f = padFrame(s, 0.15f, false);
+    CHECK(f.yawRate > 90 && f.pitchRate > 50);
+    CHECK(padFrame(s, 0.15f, true).pitchRate < -50 && std::fabs(padFrame(s, 0.15f, true).yawRate - f.yawRate) < 1e-4f);
+    CHECK(std::fabs(padFrame(s, 0.30f, false).yawRate - 2 * f.yawRate) < 1e-3f);
+    // A menu reads the stick as the d-pad.
+    s = {};
+    s.leftY = 0.9f;
+    CHECK((menuButtons(s) & kPadDown) && !(menuButtons(s) & kPadUp));
+    s.leftY = 0.3f;
+    CHECK(menuButtons(s) == 0);
+    // A press is reported once; the d-pad repeats after a pause, other buttons do not.
+    PadEdges edges;
+    CHECK(edges.pressed(kPadA | kPadDown, 0.016f) == (kPadA | kPadDown));
+    CHECK(edges.pressed(kPadA | kPadDown, 0.016f) == 0);
+    uint32_t seen = 0;
+    int repeats = 0;
+    for (int i = 0; i < 90; ++i) {  // 1.5 s more
+        const uint32_t p = edges.pressed(kPadA | kPadDown, 1.0f / 60);
+        seen |= p;
+        repeats += (p & kPadDown) ? 1 : 0;
+    }
+    CHECK(!(seen & kPadA) && repeats >= 6 && repeats <= 11);
+    CHECK(edges.pressed(0, 0.016f) == 0);
+    CHECK(edges.pressed(kPadDown, 0.016f) == kPadDown);  // let go and press again: a fresh press
+    // Which key a button is, on each screen.
+    PadKey key;
+    CHECK(padKeyFor(PadScreen::Places, kPadA, key) && key.scancode == kKeyEnter);
+    CHECK(padKeyFor(PadScreen::Places, kPadB, key) && key.scancode == kKeyEscape);
+    CHECK(padKeyFor(PadScreen::Places, kPadDown, key) && key.scancode == kKeyDown);
+    CHECK(padKeyFor(PadScreen::Start, kPadA, key) && key.scancode == kKeyEnter);
+    CHECK(!padKeyFor(PadScreen::Start, kPadB, key));  // Esc on the list would quit the program
+    CHECK(padKeyFor(PadScreen::StartSearch, kPadB, key) && key.scancode == kKeyEscape);
+    CHECK(padKeyFor(PadScreen::Start, kPadX, key) && key.scancode == kKeySlash);
+    CHECK(padKeyFor(PadScreen::Play, kPadY, key) && key.scancode == kKeyF && !key.shift);
+    CHECK(padKeyFor(PadScreen::Play, kPadBack, key) && key.scancode == kKeyM && key.shift);
+    CHECK(padKeyFor(PadScreen::Play, kPadStart, key) && key.scancode == kKeyH);
+    CHECK(!padKeyFor(PadScreen::Play, kPadB, key));  // B would be Esc: that frees the mouse, so it does nothing in play
+    CHECK(padKeyFor(PadScreen::PlayHelp, kPadB, key) && key.scancode == kKeyEscape);
+    CHECK(padKeyFor(PadScreen::BigMap, kPadBack, key) && key.scancode == kKeyEscape);
+    CHECK(padKeyFor(PadScreen::BigMap, kPadLeft, key) && key.scancode == kKeyLeft);
+    CHECK(padKeyFor(PadScreen::BigMap, kPadRightShoulder, key) && key.scancode == kKeyEquals);
+    // Script names.
+    CHECK(padButtonForName("a") == kPadA && padButtonForName("dpdown") == kPadDown && padButtonForName("nope") == 0);
+    PadState named;
+    CHECK(padAxisForName(named, "righty") == &named.rightY && padAxisForName(named, "nope") == nullptr);
+    std::vector<ScriptStep> steps;
+    std::string err;
+    CHECK(parseScript("5 pad axis leftx 0.8\npad button a\n+3 pad down rb\npad up rb\npad connect Pro Controller\npad disconnect\n", steps, &err) && steps.size() == 6);
+    for (const char* bad : {"pad axis leftx\n", "pad button zzz\n", "pad axis nothing 1\n", "pad\n", "pad axis leftx lots\n"}) {
+        std::vector<ScriptStep> none;
+        CHECK(!parseScript(bad, none, &err));
+    }
+}
+
 int main() {
+    testGamepad();
     testScript();
     testBigMap();
     testBigMapCamera();
