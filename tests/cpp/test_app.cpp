@@ -86,7 +86,8 @@ static void testTimePresets() {
     int lines = 0;
     std::istringstream help(ponderosa::kHelpText);
     for (std::string line; std::getline(help, line); ++lines) CHECK(line.size() <= 33);
-    CHECK(lines == 20);
+    CHECK(lines == 21);
+    CHECK(std::string(ponderosa::kHelpText).find("large map") != std::string::npos);  // Shift+M is listed, not only in a status line
 }
 
 static void testLandmarks() {
@@ -159,6 +160,11 @@ static void testStartMap() {
     }
     // The minimap: a grid-held centre, clamped size, and an arrow that points the way the player faces.
     CHECK(minimapSize(1280, 720) == 180 && minimapSize(320, 240) == 120 && minimapSize(3840, 2160) == 220);
+    // A status line or strip wide enough to run under the minimap is lifted clear of it; a narrow one stays put.
+    const float guidedNote = 68 * 16, shortNote = 20 * 16;  // "Guided walk: 13 landmarks, ... Shift+T stops" and "Back where you were"
+    const float lift = aboveMinimap(1280, 720, (1280 - guidedNote) / 2, guidedNote, 720 - 48, 22);
+    CHECK(lift + 22 <= 720 - 180 - 10);  // its bottom edge is above the minimap's top
+    CHECK(aboveMinimap(1280, 720, (1280 - shortNote) / 2, shortNote, 720 - 48, 22) == 720 - 48);
     const MapView mv = minimapView(0, 0, 150, 493560.2, 4492992.3, 3);
     CHECK(std::fabs(mv.toX(493560.2) - 75) <= 1.5f && std::fabs(mv.toY(4492992.3) - 75) <= 1.5f);
     const MapView mv2 = minimapView(0, 0, 150, 493560.2 + 10, 4492992.3, 3);  // a few metres on: the same land, same cells

@@ -132,6 +132,15 @@ inline float minimapSize(int width, int height) {
     return std::clamp(std::floor(static_cast<float>(std::min(width, height)) * 0.25f / 4) * 4, 120.0f, 220.0f);
 }
 
+// Where a box (x, width, y, height) drawn in the window's lower part goes so it does not run under the corner minimap:
+// the same y when it is clear of the minimap, else just above it.
+inline float aboveMinimap(int width, int height, float x, float boxWidth, float y, float boxHeight) {
+    const float size = minimapSize(width, height), margin = 10;
+    const float left = static_cast<float>(width) - size - margin, top = static_cast<float>(height) - size - margin;
+    if (x + boxWidth <= left - 4 || y + boxHeight <= top - 4) return y;
+    return top - 6 - boxHeight;
+}
+
 // The map around (east, north), as a view `size` pixels square. Its centre is held to a grid of whole cells, so the
 // land does not shimmer as the player walks; the caller draws the player at their true place on it.
 inline MapView minimapView(float x, float y, float size, double east, double north, float cell) {

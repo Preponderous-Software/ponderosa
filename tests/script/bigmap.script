@@ -1,4 +1,4 @@
-# The large map (Shift+M): clicking a landmark or a spot goes there, Esc and M close it.
+# The large map (Shift+M): clicking a landmark or a spot goes there (so does its number key), Esc and M close it.
 # tiles: named
 # args: --east 0 --north 0
 0 expect panel help
@@ -31,3 +31,13 @@
 90 key m
 90 expect panel none
 90 expect minimap true
+# The legend numbers the landmarks, so a number key goes to one as a click does (0 stays the zoom reset).
+100 key shift+m
+100 key 3
+100 expect panel none
+100 expect nearest_place 3
+100 expect nearest_place_m < 70
+100 expect status ~ Lincoln Center
+110 key shift+m
+110 key 0
+110 expect panel bigmap
