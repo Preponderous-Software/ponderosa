@@ -509,6 +509,54 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     }
     await page.evaluate(() => localStorage.clear());
 
+    // Carrying on and sharing: the last spot is kept and offered on the next visit, and a link opens at the spot it names.
+    {
+      const phoneTapHere = async (sel) => { if (phone) await page.locator(sel).tap(); else await page.locator(sel).click(); await sleep(300); };
+      const panelOpen = () => page.locator('#panel').isVisible();
+      const closePanel = async () => { if (await panelOpen()) await phoneTapHere('#panelClose'); };
+      const settled = () => page.waitForFunction(() => { const s = window.ponderosa.status(); return s.waiting === 0 && !s.flying && Math.abs(s.height - 1.7) < 1.5; }, null, { timeout: 120000 });
+      const ready = async () => {
+        await page.waitForFunction(() => window.ponderosa && window.ponderosa.status().ready === 1, null, { timeout: 240000 });
+        await page.waitForFunction(() => document.getElementById('status').textContent.includes('tiles'), null, { timeout: 60000 });
+      };
+      await closePanel();
+      const start = await status();
+      await phoneTapHere('#panelBtn');
+      await phoneTapHere('#placeList li:nth-child(2) button');
+      await settled();
+      const A = await status();
+      check(Math.hypot(A.east - start.east, A.north - start.north) > 30, 'a landmark is far enough from the start to tell the two apart');
+      await page.waitForFunction((a) => { const k = JSON.parse(localStorage.getItem('ponderosa.spot') || 'null'); return k && Math.abs(k.e - a.east) < 3 && Math.abs(k.n - a.north) < 3; }, A, { timeout: 30000 });
+      check(true, 'the last spot is kept in the browser while the player moves');
+      await page.reload({ waitUntil: 'commit', timeout: 60000 });
+      await ready();
+      await page.locator('#continueBtn').waitFor({ state: 'visible', timeout: 10000 });
+      check(await panelOpen(), 'a returning visit that ended elsewhere opens the panel with a Continue button');
+      await phoneTapHere('#continueBtn');
+      await settled();
+      const back = await status();
+      check(Math.hypot(back.east - A.east, back.north - A.north) < 6, `Continue goes back to where the last visit ended (${back.east} ${back.north} vs ${A.east} ${A.north})`);
+      check(await page.locator('#continueBtn').isHidden() && !(await panelOpen()), 'and the button goes, with the panel');
+      // A link: made on request, and followed on the next load instead of the last spot.
+      await phoneTapHere('#panelBtn');
+      await phoneTapHere('#shareBtn');
+      const link = await page.inputValue('#shareLink');
+      const spot = new URL(link).searchParams;
+      check(new URL(link).pathname === new URL(url).pathname && ['e', 'n', 'y', 'p', 'h', 'm'].every((k) => spot.has(k)), `Share makes a link to the spot: ${link}`);
+      check(Math.abs(Number(spot.get('e')) - A.east) < 6 && Number(spot.get('m')) === 0, 'and it names where the player is, on foot');
+      await closePanel();
+      await page.goto(link + '&quality=0&reach=250', { waitUntil: 'commit', timeout: 60000 });
+      await ready();
+      await settled();
+      const linked = await status();
+      check(Math.hypot(linked.east - A.east, linked.north - A.north) < 6, `following the link opens at the spot (${linked.east} ${linked.north})`);
+      check(await page.locator('#continueBtn').isHidden(), 'and a link wins over Continue');
+      await page.goto(url.split('?')[0] + '?e=abc&n=1&quality=0&reach=250', { waitUntil: 'commit', timeout: 60000 });
+      await ready();
+      await page.waitForFunction(() => /could not be read/.test(document.getElementById('note').textContent), null, { timeout: 10000 });
+      check(true, 'a link that cannot be read is said so, and the usual start is used');
+    }
+
     // The status panel shows where the player is.
     await page.waitForFunction(() => /Walking/.test(document.getElementById('status').textContent), null, { timeout: 30000 });
     const text = await page.textContent('#status');

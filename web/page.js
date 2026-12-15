@@ -254,6 +254,97 @@
     showBookmarks();
     note(`Put back ${spot.name}`);
   }
+  /* ---------------------------------------------------------- a link to a spot, and carrying on */
+  // A link names a spot with short keys (east, north, yaw, pitch, height, mode as for a bookmark), made only when asked for.
+  // Only numbers are read back, each in its range or not at all. The last spot is kept in this browser only, so that a
+  // returning visit can offer to carry on from there; it is never read while a link is being followed.
+  const LAST = "ponderosa.spot", LAST_EVERY_MS = 5000, LAST_FAR_M = 25;
+  let lastSaved = 0, lastSpot = null, offeredAt = {east: 0, north: 0};
+  function currentSpot(s) {
+    return {e: Math.floor(s.east), n: Math.floor(s.north), y: Math.round(s.yaw) % 360, p: Math.round(s.pitch), h: clamp(Math.round(s.height), SPOT.h), m: s.flying ? 2 : 0};
+  }
+  function spotLink(s) { return `${location.origin}${location.pathname}?${new URLSearchParams(currentSpot(s))}`; }
+  function readLink() {  // null without a link, false for one that cannot be believed
+    if (!search.has("e") && !search.has("n")) return null;
+    const spot = {};
+    for (const key of Object.keys(SPOT)) {
+      const text = search.get(key);
+      if (text === null) continue;
+      const value = /^-?\d{1,8}(\.\d{1,3})?$/.test(text) ? Number(text) : NaN;
+      if (!(value >= SPOT[key][0] && value <= SPOT[key][1])) return false;
+      spot[key] = value;
+    }
+    return spot.e !== undefined && spot.n !== undefined && (spot.m === undefined || Number.isInteger(spot.m)) && spot;
+  }
+  function travel(spot) {  // a spot in bookmark form: false when it is off the map
+    if (!mod || !mod._pon_travel(spot.e, spot.n, spot.y === undefined ? status().yaw : spot.y, spot.p || 0, spot.m === 2 ? 1 : 0, spot.h === undefined ? 60 : spot.h)) return false;
+    setFlying(spot.m === 2);
+    return true;
+  }
+  function arriveFromLink() {
+    const spot = readLink();
+    if (spot === null) return false;
+    if (!spot) note("That link could not be read, so this is the usual start");
+    else if (!travel(spot)) note("That link's spot is off the map, so this is the usual start");
+    return true;
+  }
+  function keepSpot(force) {
+    const now = performance.now();
+    if (!shown || (force !== true && now - lastSaved < LAST_EVERY_MS)) return;
+    const s = status();
+    if (!$("continueBtn").hidden) {
+      // While Continue is on offer the player is still at the start, and the saved spot is the one it offers: it is kept until
+      // the player walks off (which declines it) or takes it.
+      if (Math.hypot(s.east - offeredAt.east, s.north - offeredAt.north) < LAST_FAR_M) return;
+      $("continueBtn").hidden = true;
+      lastSpot = null;
+    }
+    lastSaved = now;
+    try { localStorage.setItem(LAST, JSON.stringify(currentSpot(s))); } catch (_) { /* private window */ }
+  }
+  function readSpot() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(LAST) || "null"); } catch (_) { return null; }
+    if (!saved || typeof saved !== "object") return null;
+    return Object.keys(SPOT).every((k) => typeof saved[k] === "number" && saved[k] >= SPOT[k][0] && saved[k] <= SPOT[k][1]) && Number.isInteger(saved.m) ? saved : null;
+  }
+  // A returning visit that ended somewhere other than the start opens the panel with a way to carry on from there.
+  function offerContinue() {
+    const spot = readSpot(), here = status();
+    if (!spot || Math.hypot(spot.e - here.east, spot.n - here.north) < LAST_FAR_M) return;
+    lastSpot = spot;
+    offeredAt = here;
+    $("continueBtn").hidden = false;
+    document.body.classList.add("panel");  // shown, not remembered: the panel's saved state is the player's choice
+  }
+  function carryOn() {
+    const spot = lastSpot;
+    $("continueBtn").hidden = true;
+    lastSpot = null;
+    if (spot && travel(spot)) {
+      setPanel(false);
+      canvas.focus();
+      note("Back where you left off");
+    } else {
+      note("That spot is off the map, so this is the usual start");
+    }
+  }
+  async function share() {
+    if (!mod || !shown) return;
+    const link = spotLink(status()), field = $("shareLink");
+    field.value = link;
+    field.hidden = false;
+    let copied = false;
+    try { await navigator.clipboard.writeText(link); copied = true; } catch (_) { /* no permission: the field is there to copy from */ }
+    $("shareSaid").textContent = copied ? "Link copied" : "Copy this link";
+    if (!copied) field.select();
+  }
+  function afterFirstFrame() {
+    if (!arriveFromLink()) offerContinue();
+  }
+  addEventListener("pagehide", () => keepSpot(true));
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") keepSpot(true); });
+
   function walk(action) {
     if (!mod) return;
     const text = callText(mod._pon_walk, action);
@@ -316,6 +407,7 @@
       if (e.code === "Tab") { e.preventDefault(); setHud(!settings.hud); }
       if (e.code === "KeyG") togglePlaces();
       if (e.code === "KeyB" && !e.repeat) saveBookmark();
+      if (e.code === "KeyL" && !e.repeat) share();
       if (e.code === "KeyT") walk(e.shiftKey ? 1 : 0);
       if (placesMode && /^Digit[0-9]$/.test(e.code)) { goToPlace((Number(e.code.slice(5)) + 9) % 10); return; }
       if (e.code === "KeyH" || e.code === "Slash") setPanel(!document.body.classList.contains("panel"));
@@ -391,6 +483,8 @@
     $("panelBtn").addEventListener("click", () => setPanel(!document.body.classList.contains("panel")));
     $("panelClose").addEventListener("click", () => { setPanel(false); canvas.focus(); });
     for (const button of document.querySelectorAll("#timePresets button")) button.addEventListener("click", () => setTimeOfDay(Number(button.dataset.time)));
+    $("continueBtn").addEventListener("click", carryOn);
+    $("shareBtn").addEventListener("click", share);
     $("bookmarkSave").addEventListener("click", saveBookmark);
     $("bookmarkName").addEventListener("keydown", (e) => { if (e.code === "Enter" || e.code === "NumpadEnter") saveBookmark(); });
     $("streetSearch").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(searchStreets, 150); });
@@ -434,10 +528,10 @@
     }
     pump();
     if (noteEl.style.display === "block" && performance.now() > noteUntil) noteEl.style.display = "none";
-    if (shown) showStatus();
+    if (shown) { showStatus(); keepSpot(); }
     else {
       StrataLoader.progress(0.5 + 0.5 * Math.min(tilesIn / 4, 1), `${tilesIn} map tiles`);
-      if (status().ready) { shown = true; StrataLoader.done(); showStatus(); }
+      if (status().ready) { shown = true; StrataLoader.done(); showStatus(); afterFirstFrame(); }
     }
   }
 
