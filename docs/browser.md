@@ -2,7 +2,7 @@
 
 A first browser build: the same Strata engine (WebGL 2 backend and web kit) and streetkit stream as the desktop
 viewer, in a page with a canvas, keyboard and mouse look, touch controls for phones, and a status panel. It plays the small test-area tile
-set that `ponderosa build` makes (`build/tiles`), not the Fort Collins city.
+set that `ponderosa build` makes (`build/tiles`), or, built locally, the whole Fort Collins city (see "The city" below).
 
 ## Build and run locally
 
@@ -55,16 +55,41 @@ The browser build uses exactly that, so on-demand fetching already exists and is
 No Emscripten `fetch` API, asyncify or threads are needed, because the network work stays in JavaScript and the C++
 side never blocks. The browser's HTTP cache serves tiles a second time (and after a lost graphics context).
 
-For the full city (889 tiles, 1.1 GB raw) the same path works unchanged: only tiles near the player are requested, so
-no page ever downloads the city. What changes is hosting and size, which are decisions for later:
+## The city
 
-- `build_site.py` gzips every tile (about a third of the raw size, so roughly 400 MB for the city): a static host or
-  object store with that much room is needed, and `tiles/manifest.txt` (tile list and hashes) is fetched first.
-- A tile is about 0.8 MB gzipped on average (the test area: 16 tiles, 13 MB), which is heavy on a phone. A smaller browser tile (coarser terrain, no lidar detail) or
-  HTTP range requests into one packed archive with an index are the two ways to cut it; either is a change to the
-  tile writer, not to the page's flow.
-- The overview (far terrain and the start map, `overview.bin`) is not loaded in the browser yet. It would be fetched
-  once at start and passed to `Stream::showOverview`.
+The same path plays the full city: only tiles near the player are requested, so no visit downloads the city. The city
+site is built from the tiles `ponderosa build` writes for Fort Collins (`build/fort-collins`, read only) and served locally:
+
+```sh
+python3 tools/build_site.py build-web build/fort-collins city-site      # no --streets: the manifest has its own
+python3 -m http.server 8080 --directory city-site
+node web/smoke/smoke.cjs "http://127.0.0.1:8080/?quality=0&reach=250" out --city   # add --phone for the iPhone profile
+```
+
+What the city site has beyond the test area:
+
+- **Overview.** The manifest names `overview.bin` (5 MB, packed as `overview.bin.gz`). The page fetches it once, after
+  the first tiles, and hands it to `Stream::showOverview`: terrain beyond the loaded tiles, and flight over it.
+- **Street names and search.** The city manifest carries 3,197 named streets, so the page shows the street underfoot, and
+  the Controls panel has a street search (type "mountain", click a match) as the desktop's start screen does.
+- **Places** from the tile set's own `start-landmarks.csv`, and the guided walk.
+- **Start:** Old Town, on Mountain Ave facing along it (the manifest's start). Places and street search travel anywhere.
+- **Memory.** A tile that is queued in the page but out of reach by the time its turn comes is not downloaded
+  (`pon_tile_wanted`), and a tile downloaded after the player left it is dropped, so a fast flight does not pile up
+  tiles nothing will draw. The stream unloads tiles beyond the view distance plus 200 m, and streetkit caps resident
+  tiles so Strata's 256-mesh limit holds. The view distance starts at 400 m on a computer and 250 m on a touch screen
+  (`?reach=` and the settings change it). The status box shows what is resident.
+- **Smoke `--city`** checks that the first frame needs only the tiles around the start, that the overview arrives, street search,
+  and a fast flight over 2.5 km (`CITY_METRES`, and `CITY_SECONDS` as its time limit) that streams tiles in and out: tiles are requested on demand only
+  (a quarter of the city at most), resident tiles and meshes stay under the caps, and the wasm heap stays bounded.
+  The city does not fit in CI (about 400 MB gzipped), so CI keeps to the small set and `--city` runs locally.
+
+Hosting is a separate decision: the site is about 400 MB of static files, each tile 0.4 MB gzipped on average. A tile can
+be large for a phone on a mobile connection; coarser browser tiles or range requests into one packed archive (a change to
+the tile writer) would cut it. Nothing here deploys or uploads the site.
+
+- `build_site.py` gzips every tile (about a third of the raw size) and `tiles/manifest.txt` (tile list, hashes, streets) is fetched first;
+  it is 1.5 MB, so the host should compress it.
 - The load radius is what bounds the memory: `?reach=<metres>` sets it, and Strata's `?quality=` sets the tier.
 
 ## Page features
@@ -91,5 +116,5 @@ no page ever downloads the city. What changes is hosting and size, which are dec
 
 ## Not in this build
 
-The corner and large maps, the start screen, street search and bookmarks are desktop-only for now. Old Town
+The corner and large maps, the start screen and bookmarks are desktop-only for now (street search is in the Controls panel). Old Town
 Walk's `web/page.js` has working versions of most of them on the same engine calls, and is the model for adding them.

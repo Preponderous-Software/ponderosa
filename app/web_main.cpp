@@ -45,11 +45,19 @@ struct Game {
     ponderosa::SignView signs;
     streetkit::NightView night;
     float startYaw = 90;
-    int signFrames = 0;
+    float radius = 400;
+    int signFrames = 0, pruneFrames = 0;
     // The Places panel (G) and the guided walk (T), as on the desktop: the landmarks the tiles cover, and the walk's logic.
     std::vector<ponderosa::Landmark> places;
     ponderosa::GuidedWalk walk;
     std::string placesJson, walkJson, message, event;
+    // The far terrain (overview.bin), drawn under the tiles: it must outlive the stream. Empty on a site without one.
+    ponderosa::Overview overview;
+    // Street search: the named streets of the map, found once, and the answer to the last query.
+    std::vector<ponderosa::StreetSpot> streetSpots;
+    std::vector<size_t> found;
+    bool spotsMade = false;
+    std::string foundJson;
     bool settling = false;  // just moved to a place: stand on the ground once its tile has arrived
     float settleHeight = 0;
 };
@@ -77,6 +85,22 @@ ponderosa::TileFetch fetchTile(ponderosa::TileKey k, ponderosa::Tile& out, std::
     }
     if (game->asked.insert(k).second) pon_request_tile(k.ix, k.iy);
     return ponderosa::TileFetch::Pending;
+}
+
+// Forgets the tiles asked for or downloaded that the player has since left behind, so they are asked for afresh on the way back.
+void pruneAsked() {
+    game->pruneFrames = 0;
+    const ponderosa::Stream& s = *game->stream;
+    const double east = s.east(game->walker.x), north = s.north(game->walker.z);
+    const double reach = game->radius + 200;
+    for (auto it = game->asked.begin(); it != game->asked.end();) {
+        if (ponderosa::tileDistance(*it, east, north, game->manifest.tileSize) > reach) {
+            game->arrived.erase(*it);
+            it = game->asked.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void makeStream(StrataEngine* engine, float radius) {
@@ -166,6 +190,7 @@ EMSCRIPTEN_KEEPALIVE int pon_start(const char* manifestText, float radius) {
     game->walker.x = game->startX;
     game->walker.z = game->startZ;
     game->walker.yawDeg = game->startYaw;
+    game->radius = radius;
     makeStream(strata_kit::host().engine, radius);
     return 1;
 }
@@ -173,6 +198,8 @@ EMSCRIPTEN_KEEPALIVE int pon_start(const char* manifestText, float radius) {
 // A tile's bytes, downloaded and unpacked by the page. Returns 0 when they are not a tile.
 EMSCRIPTEN_KEEPALIVE int pon_tile(int ix, int iy, const uint8_t* bytes, int size) {
     if (!game) return 0;
+    // A tile the player walked away from while it downloaded is not kept: nothing would ever take it out of `arrived`.
+    if (!game->asked.count({ix, iy})) return 1;
     ponderosa::Tile tile;
     std::string why;
     if (!ponderosa::parseTile(bytes, static_cast<size_t>(size), tile, &why)) {
@@ -181,6 +208,61 @@ EMSCRIPTEN_KEEPALIVE int pon_tile(int ix, int iy, const uint8_t* bytes, int size
     }
     game->arrived[{ix, iy}] = std::move(tile);
     return 1;
+}
+
+// Whether a tile asked for is still wanted: the player has not moved out of its reach while it waited in the page's queue.
+EMSCRIPTEN_KEEPALIVE int pon_tile_wanted(int ix, int iy) {
+    if (!game || !game->stream || !game->asked.count({ix, iy})) return 0;
+    const ponderosa::Walker& w = game->walker;
+    const ponderosa::Stream& s = *game->stream;
+    return ponderosa::tileDistance({ix, iy}, s.east(w.x), s.north(w.z), game->manifest.tileSize) <= game->radius + 200 ? 1 : 0;
+}
+
+// The overview file's bytes, unpacked by the page. Returns 0 when they are not an overview or Strata refuses them.
+EMSCRIPTEN_KEEPALIVE int pon_overview(const uint8_t* bytes, int size) {
+    if (!game || !game->stream) return 0;
+    std::string why;
+    ponderosa::Overview o;
+    if (!ponderosa::parseOverview(bytes, static_cast<size_t>(size), o, &why)) {
+        std::fprintf(stderr, "ponderosa: overview: %s\n", why.c_str());
+        return 0;
+    }
+    game->overview = std::move(o);
+    return game->stream->showOverview(game->overview) ? 1 : 0;
+}
+
+// Streets whose names hold every word of the query, best first, as JSON ["Mountain Ave", ...]. At most 30.
+EMSCRIPTEN_KEEPALIVE const char* pon_search_streets(const char* query) {
+    if (!game) return "[]";
+    if (!game->spotsMade) {
+        game->streetSpots = ponderosa::streetSpots(game->manifest.streets);
+        game->spotsMade = true;
+    }
+    game->found.clear();
+    for (size_t i : ponderosa::matchStreets(game->streetSpots, query, 400)) {
+        const ponderosa::StreetSpot& s = game->streetSpots[i];
+        const int tx = static_cast<int>(std::floor(s.east / game->manifest.tileSize)), ty = static_cast<int>(std::floor(s.north / game->manifest.tileSize));
+        if (game->manifest.has({tx, ty}) && game->found.size() < 30) game->found.push_back(i);
+    }
+    game->foundJson = "[";
+    for (size_t k = 0; k < game->found.size(); ++k) game->foundJson += (k ? ",\"" : "\"") + jsonText(game->streetSpots[game->found[k]].name) + "\"";
+    game->foundJson += "]";
+    return game->foundJson.c_str();
+}
+
+// Goes to the k-th street of the last search, facing along it. Returns its name.
+EMSCRIPTEN_KEEPALIVE const char* pon_go_to_street(int k) {
+    if (!game || !game->stream || k < 0 || static_cast<size_t>(k) >= game->found.size()) return "";
+    const ponderosa::StreetSpot& p = game->streetSpots[game->found[static_cast<size_t>(k)]];
+    ponderosa::Walker& w = game->walker;
+    game->settleHeight = game->flying ? w.eyeY - game->stream->groundAt(w.x, w.z) : ponderosa::kEyeHeight;
+    w.x = static_cast<float>(p.east - game->origin.ix * static_cast<double>(game->manifest.tileSize));
+    w.z = static_cast<float>((game->origin.iy + 1) * static_cast<double>(game->manifest.tileSize) - p.north);
+    w.yawDeg = p.yawDeg;
+    w.hop = w.hopSpeed = 0;
+    game->settling = true;
+    game->message = "On " + p.name;
+    return game->message.c_str();
 }
 
 // One frame of play. Returns the six floats the kit's camera takes.
@@ -194,6 +276,7 @@ EMSCRIPTEN_KEEPALIVE const float* pon_step(float dt, float ahead, float right, f
         if (!s.update(w.x, w.z, 1)) return nullptr;
         if (s.loads() != before) game->sinceLoad = 0;
     }
+    if (++game->pruneFrames >= 60) pruneAsked();
     if (!game->placed && s.walkable(w.x, w.z) && startLoaded()) {
         // Only once everything nearby has loaded: a building in a tile still on its way cannot be stepped out of.
         w.clearOfBuildings(s.solids(), [&](float x, float z) { return s.walkable(x, z); });
@@ -349,7 +432,10 @@ EMSCRIPTEN_KEEPALIVE int pon_toggle_fly() {
 }
 
 EMSCRIPTEN_KEEPALIVE void pon_set_radius(float radius) {
-    if (game && game->stream) game->stream->setLoadRadius(radius);
+    if (game && game->stream) {
+        game->radius = radius;
+        game->stream->setLoadRadius(radius);
+    }
 }
 
 // The lamps, off for a comparison. Takes effect at the next look, a few frames on.
@@ -373,14 +459,15 @@ EMSCRIPTEN_KEEPALIVE const char* pon_status() {
     if (!game || !game->stream) return "{}";
     const ponderosa::Stream& s = *game->stream;
     const ponderosa::Walker& w = game->walker;
-    char text[640];
+    char text[800];
     std::snprintf(text, sizeof text,
                   "{\"ready\":%d,\"x\":%.2f,\"y\":%.2f,\"z\":%.2f,\"yaw\":%.1f,\"pitch\":%.1f,\"flying\":%d,\"tiles\":%d,"
-                  "\"meshes\":%d,\"loads\":%d,\"unloads\":%d,\"waiting\":%d,\"height\":%.1f,\"signs\":%d,\"east\":%.2f,\"north\":%.2f,\"street\":\"",
+                  "\"meshes\":%d,\"loads\":%d,\"unloads\":%d,\"waiting\":%d,\"height\":%.1f,\"signs\":%d,\"east\":%.2f,\"north\":%.2f,\"overview\":%d,\"arrived\":%d,\"peakMeshes\":%d,\"street\":\"",
                   game->ready ? 1 : 0, static_cast<double>(w.x), static_cast<double>(w.eyeY), static_cast<double>(w.z),
                   static_cast<double>(w.yawDeg), static_cast<double>(w.pitchDeg), game->flying ? 1 : 0, s.tileCount(), s.meshes(),
                   s.loads(), s.unloads(), s.waiting(), static_cast<double>(w.eyeY + w.hop - s.groundAt(w.x, w.z)),
-                  static_cast<int>(game->signs.labels().size()), s.east(w.x), s.north(w.z));
+                  static_cast<int>(game->signs.labels().size()), s.east(w.x), s.north(w.z), game->overview.empty() ? 0 : 1,
+                  static_cast<int>(game->arrived.size()), s.peakMeshes());
     game->status = text;
     game->status += game->signs.street() + "\"}";
     return game->status.c_str();
