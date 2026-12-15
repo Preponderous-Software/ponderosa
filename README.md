@@ -187,7 +187,14 @@ LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe ./build/app/ponderosa --headless
 ./build/app/ponderosa --headless --hud --minimap --screenshot out.png          # the panel and corner map drawn on the frame
 ./build/app/ponderosa --headless --places --screenshot out.png                 # the Places panel (--guided starts the guided walk)
 ./build/app/ponderosa --headless --start-screen --start-pick 3 --screenshot out.png   # the start screen
+./build/app/ponderosa --headless --big-map --width 800 --height 600 --screenshot out.png   # the large map; --help-panel draws the help
 ```
+
+The size of the text and panels follows the window: 16 pixel text at 720 lines, smaller in a small window (so the help,
+the lists and the map fit a 640x360 window) and larger on a big or high-resolution screen (twice as large at 4K), between
+0.75 and 2 times. To choose a size, set `ui_scale 1.5` in the settings file (0.75 to 2; `ui_scale 0`, the default, follows
+the window) or pass `--ui-scale 1.5` for one run. Panels that cannot share a small window give way: the minimap and the
+status panel hide while the help is open, and a message wraps instead of running under the minimap.
 
 `--pass-east` and `--pass-north` move straight through everything and fail if no tile unloaded. `--bench N` turns once
 round over N frames and prints the mean, median, 95th percentile and worst frame time with the draw calls and tile

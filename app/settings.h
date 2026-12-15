@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "ui_scale.h"
+
 namespace ponderosa {
 
 constexpr float kMinFlySpeed = 5.0f, kMaxFlySpeed = 800.0f;    // metres a second
@@ -79,6 +81,7 @@ struct Settings {
     bool hasSpot = false, spotFlying = false;
     float spotEast = 0, spotNorth = 0, spotYaw = 40, spotPitch = 0, spotAltitude = 60;
     std::vector<Bookmark> bookmarks = {};  // in number order
+    float uiScale = 0;  // text and panel size: 0 follows the window, else 0.75 to 2
 };
 
 constexpr float kMaxSpotOffset = 200000.0f;  // metres: far past any map, so a typo cannot overflow later sums
@@ -130,6 +133,7 @@ inline Settings parseSettings(const std::string& text) {
         else if (name == "panel") s.panel = value != 0;
         else if (name == "invert_look") s.invertLook = value != 0;
         else if (name == "minimap") s.minimap = value != 0;
+        else if (name == "ui_scale") s.uiScale = value <= 0 ? 0.0f : std::clamp(value, kMinUiScale, kMaxUiScale);
         else if (name == "last_yaw") s.spotYaw = std::fmod(value, 360.0f);
         else if (name == "last_pitch") s.spotPitch = std::clamp(value, -89.0f, 89.0f);
         else if (name == "last_flying") s.spotFlying = value != 0;
@@ -143,10 +147,10 @@ inline Settings parseSettings(const std::string& text) {
 }
 
 inline std::string formatSettings(const Settings& s) {
-    char text[400];
-    std::snprintf(text, sizeof text, "fly_speed %.2f\nwalk_speed %.2f\nview_radius %.0f\nsensitivity %.3f\nfov %.0f\npanel %d\ninvert_look %d\nminimap %d\n",
+    char text[440];
+    std::snprintf(text, sizeof text, "fly_speed %.2f\nwalk_speed %.2f\nview_radius %.0f\nsensitivity %.3f\nfov %.0f\npanel %d\ninvert_look %d\nminimap %d\nui_scale %.2f\n",
                   static_cast<double>(s.flySpeed), static_cast<double>(s.walkSpeed), static_cast<double>(s.viewRadius),
-                  static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0, s.minimap ? 1 : 0);
+                  static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0, s.minimap ? 1 : 0, static_cast<double>(s.uiScale));
     std::string out = text;
     if (s.hasSpot) {
         std::snprintf(text, sizeof text, "last_east %.1f\nlast_north %.1f\nlast_yaw %.1f\nlast_pitch %.1f\nlast_flying %d\nlast_altitude %.0f\n",
