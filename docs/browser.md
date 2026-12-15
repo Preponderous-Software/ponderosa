@@ -21,6 +21,7 @@ or a build machine's path. `node web/smoke/smoke.cjs "http://127.0.0.1:8080/?qua
 headless Chromium (after `npm ci` in `web/smoke`): first frame, W to walk, a mouse drag to turn, F and E to fly, R to
 return, G for Places (the landmark list and travelling to one), T for the guided walk (start, skip, Shift+T to stop),
 bookmarks (save under a name or with B, go back on foot or in the air, delete, undo, and that they are kept in the browser),
+the last spot kept and offered as Continue on the next visit, and a shared link (made, followed, a bad one refused),
 the time-of-day keys and lamps, the settings and their persistence, and the status panel's text. Add `--phone`
 for an iPhone 13 profile with real touch events: the stick, a second finger looking, Jump, Fly and the climb arrows,
 and that the controls fit at four phone sizes. The `Browser build` workflow runs the same steps on pull requests; it deploys
@@ -127,5 +128,14 @@ The Bookmarks section of the Controls panel (and **B**, which saves without open
 way, how high, and whether the player was flying. A click goes back there through `pon_travel`, which sets the player down on the
 ground once that tile has arrived. The x at the end of a row deletes it and an Undo row takes its place until the panel closes or
 another is saved. They are not shared between browsers or with the desktop viewer.
+
+## Carrying on, and sharing a spot
+
+The last spot is kept in this browser (`ponderosa.spot`, every five seconds while the player moves, and when the page is hidden
+or closed). A later visit that finds the player at the start, with that spot elsewhere, opens the Controls panel with a
+**Continue where you left off** button; walking off instead declines it. **L**, or Share this spot in the panel, makes a link
+(`?e=..&n=..&y=..&p=..&h=..&m=..`: east, north, heading, pitch, height, and 0 on foot or 2 flying) and copies it, or shows it to copy
+where the browser forbids that. A link is made only on request, nothing about it is kept, and only numbers in range are read
+back: opening one goes to that spot in place of Continue, and a link that cannot be read says so and starts at the usual start.
 
 ![The Controls panel with two bookmarks, one just deleted and its Undo row showing](images/browser-bookmarks.png)
