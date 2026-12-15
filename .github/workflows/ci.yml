@@ -57,3 +57,9 @@ jobs:
           cmake --build build/app --config Release --parallel
       - name: Unit tests
         run: build\app\Release\test_app.exe
+      - name: Keep the viewer, to try a pull request on a real PC
+        uses: actions/upload-artifact@v4
+        with:
+          name: ponderosa-windows-exe
+          path: build/app/Release/ponderosa.exe
+          retention-days: 7

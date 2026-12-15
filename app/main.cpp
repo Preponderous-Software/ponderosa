@@ -72,6 +72,7 @@ constexpr const char* kUsage =
     "  --bench-walk       walk ahead during --bench, streaming tiles as a walk does\n"
     "  --bench-unpaced    with --bench-walk, load a tile every frame it can (the old behaviour), to compare with the paced default\n"
     "  --sync-tiles       read tiles on the frame thread, as before (to compare with --bench-walk)\n"
+    "  --upload-budget MS milliseconds of tile upload a frame may spend (default 2; 0 uploads a whole tile at once)\n"
     "  --cascades N       shadow cascades, 0 to 4 (default 4; 0 turns shadows off, for timing the rest)\n"
     "  --minimap          draw the corner minimap in a screenshot\n"
     "  --places           draw the Places panel (G) in a screenshot\n"
@@ -89,6 +90,7 @@ struct Args {
     std::string tiles, screenshot, script, settings;  // tiles: empty means the tiles folder beside the program
     bool fly = false;
     float altitude = 60;  // metres above the ground when --fly starts
+    double uploadBudget = 2;  // ms of a tile's upload one frame may spend; a tile arrives over several frames
     float time = 0.45f, yaw = 40, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
     int width = 1280, height = 720, bench = 0, startPick = 0, cascades = 4;
     bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false, startScreen = false, minimap = false, places = false, guided = false, benchWalk = false, syncTiles = false, benchUnpaced = false;  // startGiven: a flag chose where to start
@@ -139,6 +141,7 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--walk-ahead") a.walkAhead = static_cast<float>(std::atof(val()));
         else if (k == "--width") a.width = std::atoi(val());
         else if (k == "--height") a.height = std::atoi(val());
+        else if (k == "--upload-budget") a.uploadBudget = std::max(0.0, std::atof(val()));
         else if (k == "--cascades") a.cascades = std::clamp(std::atoi(val()), 0, 4);
         else if (k == "--bench-walk") a.benchWalk = true;
         else if (k == "--bench-unpaced") a.benchUnpaced = true;
@@ -306,6 +309,7 @@ int main(int argc, char** argv) {
     ponderosa::StreamConfig config;
     config.loadRadius = a.radius;
     config.unloadRadius = a.radius + 200;
+    config.uploadBudgetMs = a.uploadBudget;
     // A window keeps going without a tile it cannot read: the area stays empty and this is shown on screen, for good.
     // A render has nothing to show for it, so it stops.
     std::string problem;
@@ -328,7 +332,7 @@ int main(int argc, char** argv) {
 
     auto settle = [&](float x, float z) {  // all of it now, so the ground is there to stand on
         blockingReads = true;
-        const bool done = stream.update(x, z, 1000);
+        const bool done = stream.update(x, z, 1000, 0);  // no budget: every tile whole before the first frame
         blockingReads = a.syncTiles;
         return done;
     };
@@ -865,7 +869,7 @@ int main(int argc, char** argv) {
         const float dt = 1.0f / 60.0f;
         for (int i = 0, steps = static_cast<int>(a.walkAhead * 60.0f); ok && i < steps; ++i) {
             stepWalker(1, 0, a.run, dt);
-            ok = stream.update(walker.x, walker.z, 1);
+            ok = stream.update(walker.x, walker.z, 1, 0);  // untimed: whole tiles, as a screenshot expects
         }
         const float passLength = std::hypot(a.passEast, a.passNorth);
         if (ok && passLength > 0) {
@@ -875,7 +879,7 @@ int main(int argc, char** argv) {
                 const float u = static_cast<float>(i) / static_cast<float>(steps);
                 walker.x = x0 + a.passEast * u;
                 walker.z = z0 - a.passNorth * u;
-                ok = stream.update(walker.x, walker.z, 1);
+                ok = stream.update(walker.x, walker.z, 1, 0);
             }
             walker.eyeY = stream.groundAt(walker.x, walker.z) + ponderosa::kEyeHeight;
             if (stream.unloads() == 0 || stream.peakMeshes() > STRATA_MAX_MESHES) {
@@ -924,9 +928,9 @@ int main(int argc, char** argv) {
             const double n = a.bench;
             std::printf("bench: %.1f ms a frame over %d frames, a full turn%s\n", ms(t0) / n, a.bench, a.benchWalk ? " walking ahead" : "");
             std::printf("bench: frame ms mean %.2f p50 %.2f p95 %.2f max %.2f; stream+move mean %.2f max %.2f; Strata end_frame cpu mean %.2f p95 %.2f "
-                        "(shadow %.2f, opaque %.2f); %.0f draw calls and %.0f instances a frame; %d loads, %d unloads, worst load %.1f ms\n",
+                        "(shadow %.2f, opaque %.2f); %.0f draw calls and %.0f instances a frame; %d loads, %d unloads, worst load %.1f ms in a frame (longest step %.1f ms)\n",
                         mean(frame), pct(frame, 0.5), pct(frame, 0.95), pct(frame, 1.0), mean(update), pct(update, 1.0), mean(cpu), pct(cpu, 0.95),
-                        shadow / n, opaque / n, draws / n, instances / n, stream.loads(), stream.unloads(), stream.worstLoadMs());
+                        shadow / n, opaque / n, draws / n, instances / n, stream.loads(), stream.unloads(), stream.worstLoadMs(), stream.worstStepMs());
         }
         if (ok && !a.screenshot.empty()) ok = draw() && check(strata_save_screenshot_png(engine, a.screenshot.c_str()), "screenshot");
         StrataFrameStats st{};

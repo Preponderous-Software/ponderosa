@@ -230,8 +230,8 @@ lidar = [
 
 [package.metadata]
 requires-dist = [
-    { name = "streetkit", git = "https://github.com/Preponderous-Software/streetkit?rev=f9e79f0e44d021cee30678d083f76cff298e7993" },
-    { name = "streetkit", extras = ["city"], marker = "extra == 'city'", git = "https://github.com/Preponderous-Software/streetkit?rev=f9e79f0e44d021cee30678d083f76cff298e7993" },
+    { name = "streetkit", git = "https://github.com/Preponderous-Software/streetkit?rev=647efb1ba14a1c26388b7673cc3c60a1ae345f08" },
+    { name = "streetkit", extras = ["city"], marker = "extra == 'city'", git = "https://github.com/Preponderous-Software/streetkit?rev=647efb1ba14a1c26388b7673cc3c60a1ae345f08" },
 ]
 provides-extras = ["city"]
 
@@ -305,7 +305,7 @@ wheels = [
 [[package]]
 name = "streetkit"
 version = "0.1.0"
-source = { git = "https://github.com/Preponderous-Software/streetkit?rev=f9e79f0e44d021cee30678d083f76cff298e7993#f9e79f0e44d021cee30678d083f76cff298e7993" }
+source = { git = "https://github.com/Preponderous-Software/streetkit?rev=647efb1ba14a1c26388b7673cc3c60a1ae345f08#647efb1ba14a1c26388b7673cc3c60a1ae345f08" }
 dependencies = [
     { name = "mapbox-earcut" },
     { name = "numpy" },
