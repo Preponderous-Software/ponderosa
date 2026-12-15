@@ -47,7 +47,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 double ms(Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); }
 
-constexpr int kA = 4, kD = 7, kE = 8, kF = 9, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kRightCtrl = 228, kMinus = 45, kEquals = 46, k9 = 38, k0 = 39, kComma = 54, kPeriod = 55, kTab = 43, kPageUp = 75, kPageDown = 78, kH = 11, kI = 12, kR = 21, kZ = 29, kBackspace = 42, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48,
+constexpr int kA = 4, kD = 7, kE = 8, kF = 9, kP = 19, kQ = 20, kSpace = 44, kLeftCtrl = 224, kRightCtrl = 228, kMinus = 45, kEquals = 46, k9 = 38, k0 = 39, kComma = 54, kPeriod = 55, kTab = 43, kPageUp = 75, kPageDown = 78, kH = 11, kI = 12, kN = 17, kR = 21, kZ = 29, kBackspace = 42, kS = 22, kW = 26, kEscape = 41, kLeftBracket = 47, kRightBracket = 48,
               kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 
 constexpr int kG = 10, kT = 23;
@@ -422,21 +422,21 @@ int main(int argc, char** argv) {
         bool inert() const { return here || none; }
     };
     std::vector<StartRow> rows;
-    const bool hereKnown = a.headless ? a.startScreen && (a.east != 0 || a.north != 0) : saved.hasSpot;
-    const double hereEast = a.headless ? startEast : manifest.startEast + saved.spotEast;
-    const double hereNorth = a.headless ? startNorth : manifest.startNorth + saved.spotNorth;
+    bool hereKnown = a.headless ? a.startScreen && (a.east != 0 || a.north != 0) : saved.hasSpot;
+    double hereEast = a.headless ? startEast : manifest.startEast + saved.spotEast;
+    double hereNorth = a.headless ? startNorth : manifest.startNorth + saved.spotNorth;
     auto hasTileAt = [&](double e, double n) {
         return manifest.has({static_cast<int>(std::floor(e / manifest.tileSize)), static_cast<int>(std::floor(n / manifest.tileSize))});
     };
     if (continuing || (a.headless && hereKnown)) rows.push_back({"Continue where you left off", hereEast, hereNorth, 0, true});
     rows.push_back({"Old Town (the usual start)", manifest.startEast, manifest.startNorth, 0, false});
-    const size_t firstLandmark = rows.size();
+    size_t firstLandmark = rows.size();
     for (const auto& m : landmarks) {
         if (!overview.covers(m.east, m.north) || !hasTileAt(m.east, m.north)) continue;
         const int number = static_cast<int>(rows.size() - firstLandmark) + 1;
         rows.push_back({m.name, m.east, m.north, number <= 9 ? number : 0, false});
     }
-    const size_t landmarkEnd = rows.size();
+    size_t landmarkEnd = rows.size();
     std::vector<ponderosa::MapPlace> mapPlaces;  // the landmarks of the start screen, for the large map in play
     for (size_t i = firstLandmark; i < landmarkEnd; ++i) mapPlaces.push_back({rows[i].label, rows[i].east, rows[i].north});
     // The Places panel (G) and the guided walk (T): the landmarks the tiles cover, numbered as on the start screen.
@@ -1008,6 +1008,27 @@ int main(int argc, char** argv) {
         placesOpen = true;
         helpOpen = helpAtStart = false;
     };
+    // N in play: the start screen again, on the same city. Its first row, Continue, keeps the player where they stand.
+    auto openStartScreen = [&] {
+        hereKnown = true;
+        hereEast = playerEast();
+        hereNorth = playerNorth();
+        if (rows.empty() || !rows[0].here) {
+            rows.insert(rows.begin(), StartRow{"Continue where you left off", hereEast, hereNorth, 0, true});
+            ++firstLandmark;
+            ++landmarkEnd;
+        } else {
+            rows[0].east = hereEast;
+            rows[0].north = hereNorth;
+        }
+        searching = false;
+        query.clear();
+        picked = 0;
+        helpOpen = helpAtStart = false;
+        holdMouse(false);
+        startScreen = true;
+        say("Start screen: Enter continues here, Esc quits");
+    };
     auto closePlaces = [&] {
         placesOpen = false;
         if (placesMouseWas) holdMouse(true);
@@ -1434,6 +1455,8 @@ int main(int argc, char** argv) {
                     walker.hop = walker.hopSpeed = 0;
                     walker.eyeY = stream.groundAt(startX, startZ) + ponderosa::kEyeHeight;
                     say("Back at the start: R again to go back");
+                } else if (e.scancode == kN) {
+                    openStartScreen();
                 } else if (e.scancode == kG && !places.empty()) {
                     openPlaces();
                 } else if (e.scancode == kT) {
@@ -1460,7 +1483,7 @@ int main(int argc, char** argv) {
                         std::sort(bookmarks.begin(), bookmarks.end(), [](const ponderosa::Bookmark& x, const ponderosa::Bookmark& y) { return x.number < y.number; });
                         bookmarkRows();
                         saveSettings(currentSettings());
-                        say("Saved as Bookmark " + std::to_string(number) + ": find it on the start screen next time");
+                        say("Saved as Bookmark " + std::to_string(number) + ": N shows the start screen, where it is listed");
                     }
                 } else if (e.scancode == kM) {
                     if (held[225] || held[229]) {

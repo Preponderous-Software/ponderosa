@@ -1,0 +1,17 @@
+# From play, N then a landmark's number key travels there; N again and Enter stay put.
+# tiles: named
+# args: --east 0 --north 0
+0 expect screen play
+10 key n
+10 expect screen start
+10 key 3
+10 expect screen play
+10 expect status ~ Starting at Lincoln Center
+10 expect nearest_place 3
+10 expect nearest_place_m < 70
+20 key n
+20 expect screen start
+20 key enter
+20 expect screen play
+20 expect nearest_place 3
+20 expect nearest_place_m < 70
