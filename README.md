@@ -39,7 +39,10 @@ Street search: when the tiles carry street names, **/** opens a search on the st
 and **Down** choose among the matches (pinned on the map), **Enter** starts at the middle of that street, facing along it, **Esc** goes back.
 Names are street names only, kept apart from the rest of the map data, which is stripped of names. The Fort Collins
 download carries them; the Old Town sample built in CI does not, so the search is offered only where the tiles have them
-(see `docs/RELEASING.md` for how the city gets them).
+(see `docs/RELEASING.md` for how the city gets them). In play, **/** opens the same search over the view, and **K** lists the
+bookmarks (see Controls).
+
+![The street search open over the view in play, two Mulberry Street matches listed](docs/images/street-search-play.png)
 
 Bookmarks (**B** while walking) are listed under the landmarks, named for the street they are on, in blue on the map. Choose one and press **Enter** to go there
 facing the way it was saved, or **Delete** to remove it. They live in the settings file as `markN_east`, `markN_north` and
@@ -60,8 +63,7 @@ the same):
 | - = | shorter / longer view |
 | , . | mouse sensitivity |
 | 9 0 | field of view |
-| I | invert mouse |
-| Z | hold to zoom |
+| I Z | invert mouse / zoom |
 | Space | jump (flying: up) |
 | F | fly / land |
 | E Q Ctrl | fly up / down |
@@ -69,6 +71,7 @@ the same):
 | R | to start (again: undo) |
 | N | start screen |
 | P B | screenshot / bookmark |
+| / K | streets / bookmarks |
 | M | map (Shift: large map) |
 | Tab | status panel on / off |
 | Backspace | reset (again to undo) |
@@ -95,6 +98,8 @@ What the keys do in more detail:
 | 1, 2, 3, 4 | Jump to dawn, noon, dusk or night. Hold `[` or `]` to move the time of day on or back. |
 | P | Save a screenshot as `ponderosa-000.png` (then 001, ...) in the folder the program was started from. |
 | B | Save this spot as a bookmark (up to 20, named Bookmark 1, 2, ...). They are listed on the start screen. |
+| / | Find a street without going back to the start screen (when the tiles carry street names). Type part of a name; Up and Down choose among the first six matches, Enter or a click goes to the middle of that street, facing along it, Esc closes. |
+| K | Bookmarks: the first row, or S, saves this spot as B does; Up and Down choose, Enter or a click goes to a bookmark, X or Delete removes it, and U (or the Undo row that appears) puts the last one removed back until the panel closes. Esc or K closes. |
 | M | Show or hide the minimap in the corner (remembered). |
 | Shift+M, or a click on the minimap | Open the map large. Drag it or use the arrow keys to move it; the wheel, `=` and `-` zoom (`0` puts it back); a click on a spot, a click on a landmark's name, or its number key (1 to 9) takes you there, on foot and facing as you were. Esc or M closes it. |
 | G | Places: the same numbered list of landmarks as the start screen. A number key (1 to 9, 0 for the tenth), a click, Enter or Space takes you to the one chosen; the arrow keys choose, T starts the guided walk, Esc or G closes. |

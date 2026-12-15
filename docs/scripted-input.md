@@ -46,7 +46,7 @@ Key names: `a`-`z`, `0`-`9`, `enter`, `esc`, `backspace`, `delete`, `tab`, `spac
 
 Fields: `frame screen searching query rows row_count picked picked_label east north yaw pitch height from_start_m mode
 time panel minimap hud mouse_held walk_active walk_stop walk_next walk_count place_sel place_count nearest_place nearest_place_m
-street status status_visible settings_undo start_undo bookmarks settings walk_speed fly_speed view_radius fov
+street status status_visible settings_undo start_undo bookmarks panel_query panel_rows panel_row panel_undo settings walk_speed fly_speed view_radius fov
 sensitivity invert_look pad`.
 
 `pad` is the name a `pad connect` gave, empty with none connected. A controller step feeds the same code the real controller does
@@ -54,7 +54,7 @@ sensitivity invert_look pad`.
 frame's events, so check its result a frame later. `screen` is `start` or `play`. `rows` is the start screen's list, every label joined with ` | `, and `picked` the chosen
 row from 0 (`picked_label` its label); while the street search is open it is the matching streets. `east` and `north` are
 metres from the map's usual start, `from_start_m` the distance from where R goes, `mode` is walk or fly, `panel` is
-none, help, bigmap or places, `walk_stop` is the guided walk's stop from 0 (-1 when there is none), `walk_next` the landmark it heads for, `street` is the
+none, help, bigmap, places, streets or bookmarks (`panel_query`, `panel_rows` joined with ` | `, `panel_row` the chosen row from 0 and `panel_undo` describe the last two), `walk_stop` is the guided walk's stop from 0 (-1 when there is none), `walk_next` the landmark it heads for, `street` is the
 named street within 60 m, `status` is the last message shown, and `settings` is what would be saved (a scripted run
 does not save it): the settings file, on one line.
 

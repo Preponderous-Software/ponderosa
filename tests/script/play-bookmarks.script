@@ -1,0 +1,46 @@
+# The bookmark list in play: K opens it; Enter goes to one, S or the first row saves, X deletes and U puts it back.
+# tiles: named
+# args: --east 0 --north 0
+0 expect screen play
+0 key k
+0 expect panel bookmarks
+0 expect panel_rows ~ + Save this spot | Bookmark 1 near Test Street | Bookmark 2
+0 expect bookmarks 2
+0 expect mouse_held false
+# Delete the second: it is gone, the Undo row appears, and U puts it back in its place.
+10 key down
+10 key down
+10 expect panel_row 2
+10 key x
+10 expect bookmarks 1
+10 expect panel_undo true
+10 expect panel_rows ~ Undo: put back Bookmark 2
+10 expect status ~ Deleted Bookmark 2
+20 key u
+20 expect bookmarks 2
+20 expect panel_undo false
+20 expect panel_rows !~ Undo
+20 expect settings ~ mark2_east
+# Closing keeps a delete.
+30 key delete
+30 expect bookmarks 1
+30 key esc
+30 expect panel none
+30 expect mouse_held true
+40 key k
+40 expect panel_undo false
+40 expect panel_rows !~ Undo
+# S saves where the player stands under the first free number, and the list says so.
+50 key s
+50 expect bookmarks 2
+50 expect status ~ Saved as Bookmark 2
+50 expect panel_rows ~ Bookmark 2
+50 expect panel_row 2
+# Enter goes to the chosen bookmark, facing as it was saved.
+60 key up
+60 expect panel_row 1
+60 key enter
+60 expect panel none
+60 expect status ~ At Bookmark 1
+60 expect east near -10 3
+60 expect yaw near 90 1
