@@ -109,44 +109,56 @@ bool parse(int argc, char** argv, Args& a) {
             return false;
         }
         auto val = [&]() -> const char* { return argv[++i]; };
+        // A value that is not a number is refused, not read as 0 (which would start somewhere nobody asked for).
+        bool notNumber = false;
+        auto number = [&](const std::string& option, const char* text) {
+            char* end = nullptr;
+            const double v = std::strtod(text, &end);
+            if (end == text || *end != '\0') {
+                std::fprintf(stderr, "ponderosa: %s takes a number, not \"%s\" (--help lists the options)\n", option.c_str(), text);
+                notNumber = true;
+                return 0.0;
+            }
+            return v;
+        };
         if (k == "--tiles") a.tiles = val();
-        else if (k == "--time") a.time = static_cast<float>(std::atof(val()));
+        else if (k == "--time") a.time = static_cast<float>(number(k, val()));
         else if (k == "--yaw") {
-            a.yaw = static_cast<float>(std::atof(val()));
+            a.yaw = static_cast<float>(number(k, val()));
             a.startGiven = true;
         }
         else if (k == "--pitch") {
-            a.pitch = static_cast<float>(std::atof(val()));
+            a.pitch = static_cast<float>(number(k, val()));
             a.startGiven = true;
         }
         else if (k == "--fly") {
             a.fly = true;
             a.startGiven = true;
         }
-        else if (k == "--altitude") a.altitude = static_cast<float>(std::atof(val()));
+        else if (k == "--altitude") a.altitude = static_cast<float>(number(k, val()));
         else if (k == "--radius") {
-            a.radius = static_cast<float>(std::atof(val()));
+            a.radius = static_cast<float>(number(k, val()));
             a.radiusGiven = true;
         }
         else if (k == "--east") {
-            a.east = static_cast<float>(std::atof(val()));
+            a.east = static_cast<float>(number(k, val()));
             a.startGiven = true;
         }
         else if (k == "--north") {
-            a.north = static_cast<float>(std::atof(val()));
+            a.north = static_cast<float>(number(k, val()));
             a.startGiven = true;
         }
-        else if (k == "--pass-east") a.passEast = static_cast<float>(std::atof(val()));
-        else if (k == "--pass-north") a.passNorth = static_cast<float>(std::atof(val()));
-        else if (k == "--walk-ahead") a.walkAhead = static_cast<float>(std::atof(val()));
-        else if (k == "--width") a.width = std::atoi(val());
-        else if (k == "--height") a.height = std::atoi(val());
-        else if (k == "--upload-budget") a.uploadBudget = std::max(0.0, std::atof(val()));
-        else if (k == "--cascades") a.cascades = std::clamp(std::atoi(val()), 0, 4);
+        else if (k == "--pass-east") a.passEast = static_cast<float>(number(k, val()));
+        else if (k == "--pass-north") a.passNorth = static_cast<float>(number(k, val()));
+        else if (k == "--walk-ahead") a.walkAhead = static_cast<float>(number(k, val()));
+        else if (k == "--width") a.width = static_cast<int>(number(k, val()));
+        else if (k == "--height") a.height = static_cast<int>(number(k, val()));
+        else if (k == "--upload-budget") a.uploadBudget = std::max(0.0, number(k, val()));
+        else if (k == "--cascades") a.cascades = std::clamp(static_cast<int>(number(k, val())), 0, 4);
         else if (k == "--bench-walk") a.benchWalk = true;
         else if (k == "--bench-unpaced") a.benchUnpaced = true;
         else if (k == "--sync-tiles") a.syncTiles = true;
-        else if (k == "--bench") a.bench = std::atoi(val());
+        else if (k == "--bench") a.bench = static_cast<int>(number(k, val()));
         else if (k == "--headless") a.headless = true;
         else if (k == "--run") a.run = true;
         else if (k == "--hud") a.hud = true;
@@ -154,7 +166,7 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--minimap") a.minimap = true;
         else if (k == "--places") a.places = true;
         else if (k == "--guided") a.guided = true;
-        else if (k == "--start-pick") a.startPick = std::atoi(val());
+        else if (k == "--start-pick") a.startPick = static_cast<int>(number(k, val()));
         else if (k == "--screenshot") a.screenshot = val();
         else if (k == "--script") a.script = val();
         else if (k == "--settings") a.settings = val();
@@ -162,6 +174,7 @@ bool parse(int argc, char** argv, Args& a) {
             std::fprintf(stderr, "ponderosa: unknown option %s (--help lists the options)\n", k.c_str());
             return false;
         }
+        if (notNumber) return false;
     }
     if (a.width <= 0 || a.height <= 0) {
         std::fprintf(stderr, "ponderosa: --width and --height take a whole number of pixels above 0\n");
@@ -258,6 +271,7 @@ int main(int argc, char** argv) {
     // A render has to come out the same for everyone, so only a window reads or writes saved settings.
     const ponderosa::Settings saved = a.headless || (scripted && a.settings.empty()) ? ponderosa::Settings{} : loadSettings();
     if (!a.radiusGiven && !a.headless) a.radius = saved.viewRadius;
+    const bool tilesGiven = !a.tiles.empty();
     if (a.tiles.empty()) a.tiles = streetkit::findTiles(argc > 0 ? argv[0] : "");
     if (a.tiles.empty()) {
         fatal("There is no map beside the program. Unzip the whole download, or pass --tiles DIR.", !a.headless);
@@ -266,7 +280,8 @@ int main(int argc, char** argv) {
     ponderosa::Manifest manifest;
     std::string err;
     if (!ponderosa::loadManifest(a.tiles, manifest, &err)) {
-        fatal("The map could not be read (" + err + "). Unzip the download again.", !a.headless);
+        fatal(tilesGiven ? "There is no map in " + a.tiles + " (from --tiles). Check the folder, or leave --tiles out to use the map beside the program."
+                         : "The map could not be read (" + err + "). Unzip the download again.", !a.headless);
         return 1;
     }
     if (manifest.tiles.empty()) {

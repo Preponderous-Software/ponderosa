@@ -102,6 +102,12 @@ add_test(NAME render_walk
           --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles --screenshot ${CMAKE_CURRENT_BINARY_DIR}/walk.png)
 set_tests_properties(render_walk render_fly render_overview PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
 
+# Mistakes on the command line are named, not guessed at: a value that is not a number, and a --tiles folder with no map.
+add_test(NAME cli_bad_number COMMAND $<TARGET_FILE:ponderosa> --headless --east abc)
+add_test(NAME cli_no_map_in_tiles_folder COMMAND $<TARGET_FILE:ponderosa> --headless --tiles ${CMAKE_CURRENT_BINARY_DIR}/no-such-tiles)
+set_tests_properties(cli_bad_number PROPERTIES PASS_REGULAR_EXPRESSION "--east takes a number, not \"abc\"")
+set_tests_properties(cli_no_map_in_tiles_folder PROPERTIES PASS_REGULAR_EXPRESSION "There is no map in .*no-such-tiles \\(from --tiles\\)")
+
 # A tile or the overview that cannot be read (needs build/tiles): a copy is damaged, then the viewer is run on it.
 foreach(damage overview tile missing)
   add_test(NAME damaged_${damage}
