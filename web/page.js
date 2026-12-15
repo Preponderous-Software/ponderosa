@@ -11,7 +11,8 @@
 
   /* ---------------------------------------------------------- settings, kept in this browser */
   const VIEW = [100, 1200], VIEW_STEP = 50, SENSE = [0.03, 0.6], NOTCH = 1.25, STORE = "ponderosa.settings";
-  const settings = {view: 400, sensitivity: MOUSE_DEG, invert: false, hud: true, panel: false, lamps: true};
+  // A phone holds fewer tiles in memory and draws them on a weaker GPU, so its view starts shorter than a computer's.
+  const settings = {view: coarse ? 250 : 400, sensitivity: MOUSE_DEG, invert: false, hud: true, panel: false, lamps: true};
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) || "{}");
     const num = (v, fallback) => (typeof v === "number" && isFinite(v) ? v : fallback);
@@ -24,7 +25,7 @@
   const reachParam = parseFloat(search.get("reach")) || 0;
   let radius = reachParam ? clamp(reachParam, VIEW) : settings.view;
 
-  let mod = null, kit = null, shown = false, failed = false, tilesIn = 0, downloading = 0, noteUntil = 0;
+  let mod = null, kit = null, shown = false, failed = false, tilesIn = 0, skipped = 0, hasStreets = false, downloading = 0, noteUntil = 0;
   const queue = [], held = new Set(), missing = new Map();
   let dyaw = 0, dpitch = 0, flying = false;
   const move = {ahead: 0, right: 0, run: false}, lift = {up: false, down: false};
@@ -62,6 +63,7 @@
   function pump() {
     while (downloading < CONCURRENT && queue.length) {
       const [ix, iy] = queue.shift();
+      if (!mod._pon_tile_wanted(ix, iy)) { skipped++; continue; }  // the player has moved on while it waited: never download it
       downloading++;
       download(ix, iy).then((ok) => { if (!ok) retryLater(ix, iy); }).finally(() => { downloading--; });
     }
@@ -150,6 +152,28 @@
     placesMode = true;
     setPanel(true);
     $("placeList").firstChild.firstChild.scrollIntoView({block: "nearest"});
+  }
+  // Street search: the streets whose names hold every word typed, and a click goes to one. Needs the street names in the manifest.
+  let searchTimer = 0;
+  function searchStreets() {
+    const list = $("streetList"), query = $("streetSearch").value.trim();
+    list.textContent = "";
+    if (!mod || !query) return;
+    const at = mod.stringToNewUTF8(query);
+    const names = JSON.parse(callText(mod._pon_search_streets, at));
+    mod._free(at);
+    names.forEach((name, k) => {
+      const li = document.createElement("li"), b = document.createElement("button");
+      b.textContent = name;
+      b.addEventListener("click", () => {
+        note(callText(mod._pon_go_to_street, k));
+        setPanel(false);
+        canvas.focus();
+      });
+      li.append(b);
+      list.append(li);
+    });
+    if (!names.length) { const li = document.createElement("li"); li.className = "none"; li.textContent = "No street matches"; list.append(li); }
   }
   function walk(action) {
     if (!mod) return;
@@ -284,6 +308,7 @@
     $("panelBtn").addEventListener("click", () => setPanel(!document.body.classList.contains("panel")));
     $("panelClose").addEventListener("click", () => { setPanel(false); canvas.focus(); });
     for (const button of document.querySelectorAll("#timePresets button")) button.addEventListener("click", () => setTimeOfDay(Number(button.dataset.time)));
+    $("streetSearch").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(searchStreets, 150); });
     $("walkBtn").addEventListener("click", () => { walk(0); });
     $("walkStopBtn").addEventListener("click", () => { walk(1); });
     $("earlierBtn").addEventListener("click", () => shiftSun(-1));
@@ -331,6 +356,21 @@
     }
   }
 
+  async function loadOverview(name) {
+    try {
+      const r = await fetch(`tiles/${name}.gz`);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const bytes = await unpack(await r.arrayBuffer());
+      const at = mod._malloc(bytes.length);
+      mod.HEAPU8.set(bytes, at);
+      const ok = mod._pon_overview(at, bytes.length);
+      mod._free(at);
+      if (!ok) throw new Error("not an overview");
+    } catch (e) {
+      console.warn("overview: " + e.message);  // only the far view is lost
+    }
+  }
+
   async function boot() {
     if (coarse) useTouch();
     document.body.classList.toggle("no-status", !settings.hud);
@@ -367,12 +407,17 @@
     mod._free(text);
     if (!started) throw Object.assign(new Error("The map could not be read."), {code: "engine"});
     mod._pon_set_lamps(settings.lamps ? 1 : 0);
+    hasStreets = /^street\s/m.test(manifest);
+    $("streetSection").classList.toggle("has", hasStreets);
+    // The overview is the far terrain and the start map, and a city has one: fetched once, off the critical path.
+    const overviewName = (/^overview\s+(\S+)/m.exec(manifest) || [])[1];
+    if (overviewName) loadOverview(overviewName);
     // The landmarks are optional: a site without the file has no Places panel and no walk.
     try {
       const csv = await fetch("tiles/start-landmarks.csv").then((r) => (r.ok ? r.text() : ""));
       if (csv && epsg) buildPlaces(csv, epsg);
     } catch (_) { /* no landmarks */ }
-    window.ponderosa = {status, kit, settings, night: () => JSON.parse(mod.UTF8ToString(mod._pon_night()))};
+    window.ponderosa = {status, skipped: () => skipped, tilesIn: () => tilesIn, heap: () => mod.HEAPU8.length, kit, settings, night: () => JSON.parse(mod.UTF8ToString(mod._pon_night()))};
     kit.start();
   }
 

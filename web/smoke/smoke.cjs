@@ -1,6 +1,6 @@
 // Smoke test for Ponderosa's browser build in headless Chromium (Playwright).
 //
-//   node web/smoke/smoke.cjs <url> <out-dir> [--phone]
+//   node web/smoke/smoke.cjs <url> <out-dir> [--phone] [--city]
 //
 // Plays the way a person does, with real key presses and mouse moves through the browser's input layer: waits for the
 // first frame, checks the frame is not flat, walks forward and checks the player moved, looks around with the mouse,
@@ -10,10 +10,11 @@ const path = require('path');
 const zlib = require('zlib');
 const { chromium, devices } = require('playwright');
 
+const city = process.argv.includes('--city');  // the whole city site: streams and unloads tiles over a long flight (local only, see docs/browser.md)
 const phone = process.argv.includes('--phone');  // an iPhone 13 with a touch screen, instead of a desktop with a mouse
-const [url, outDir] = process.argv.slice(2).filter((a) => a !== '--phone');
+const [url, outDir] = process.argv.slice(2).filter((a) => a !== '--phone' && a !== '--city');
 if (!url || !outDir) {
-  console.error('usage: smoke.cjs <url> <out-dir> [--phone]');
+  console.error('usage: smoke.cjs <url> <out-dir> [--phone] [--city]');
   process.exit(2);
 }
 fs.mkdirSync(outDir, { recursive: true });
@@ -110,6 +111,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       }
     }), 100);
   });
+  const began = Date.now();
   await page.goto(url);
   const status = () => page.evaluate(() => window.ponderosa.status());
   const frame = async (name) => {
@@ -118,6 +120,81 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     fs.writeFileSync(file, Buffer.from(url64.split(',')[1], 'base64'));
     return file;
   };
+
+
+  // The whole-city site (build_site.py on build/fort-collins): the first frame, the overview, street search, then a long
+  // flight that streams tiles in and unloads them behind. Asserts the tiles come only on demand and memory stays bounded.
+  async function cityRun(first, firstMs) {
+    const total = await page.evaluate(() => fetch('tiles/manifest.txt').then((r) => r.text()).then((t) => Number((/^tiles\s+(\d+)/m.exec(t) || [])[1])));
+    check(total > 500, `the manifest lists the city: ${total} tiles`);
+    const atStart = tiles.filter((u) => u.endsWith('.tile.gz')).length;
+    console.log(`first frame at ${(firstMs / 1000).toFixed(1)} s: ${first.tiles} tiles on the GPU, ${atStart} tile requests, ${first.meshes} meshes`);
+    check(atStart <= 40, `only the tiles around the start are requested (${atStart} of ${total})`);
+    await page.waitForFunction(() => window.ponderosa.status().overview === 1, null, { timeout: 120000 });
+    check(tiles.some((u) => u.endsWith('overview.bin.gz')), 'the overview (far terrain) downloaded and is on the GPU');
+    const startShot = await frame('city-start');
+    check(colours(startShot) > 30, `the start frame is not flat (${colours(startShot)} colours)`);
+
+    // Street search: type part of a name, pick the first match, and end up on that street.
+    const open = async () => { if (phone) await page.locator('#panelBtn').tap(); else await page.keyboard.press('KeyH'); };
+    await open();
+    await page.locator('#streetSection').waitFor({ state: 'visible' });
+    await page.locator('#streetSearch').fill('mountain');
+    await page.waitForFunction(() => document.querySelectorAll('#streetList button').length > 0, null, { timeout: 10000 });
+    const found = await page.locator('#streetList button').evaluateAll((bs) => bs.map((b) => b.textContent));
+    check(found.every((n) => /mountain/i.test(n)), `street search finds ${found.length}: ${found.slice(0, 3).join(', ')}`);
+    const before = await status();
+    if (phone) await page.locator('#streetList li:nth-child(1) button').tap(); else await page.locator('#streetList li:nth-child(1) button').click();
+    await page.waitForFunction((n) => document.getElementById('note').textContent === 'On ' + n, found[0], { timeout: 10000 });
+    await page.waitForFunction(() => { const s = window.ponderosa.status(); return s.waiting === 0 && Math.abs(s.height - 1.7) < 1.5; }, null, { timeout: 120000 });
+    const there = await status();
+    check(Math.hypot(there.east - before.east, there.north - before.north) > 20 && there.street.includes('Mountain'), `going to ${found[0]} moves the player there (on "${there.street}")`);
+    check(await page.locator('#panel').isHidden(), 'and the panel closes');
+    await page.focus('#view');
+    await page.keyboard.press('KeyR');  // back to Old Town, facing along Mountain Ave: the flight stays over the city
+    await sleep(1000);
+    await page.waitForFunction(() => { const s = window.ponderosa.status(); return s.waiting === 0 && Math.abs(s.height - 1.7) < 1.5; }, null, { timeout: 120000 });
+
+    // A long flight across the city, east then back, sampled every second.
+    const heap0 = await page.evaluate(() => window.ponderosa.heap());
+    await page.keyboard.press('KeyF');
+    await page.keyboard.down('KeyE');
+    await sleep(1500);
+    await page.keyboard.up('KeyE');
+    // A software renderer flies slowly, so the flight runs until it has covered the distance (or the time is up).
+    const metres = Number(process.env.CITY_METRES || 2500), seconds = Number(process.env.CITY_SECONDS || 300);
+    let peakTiles = 0, peakMeshes = 0, peakHeap = heap0, peakJs = 0;
+    const from = await status();
+    await page.keyboard.down('ShiftLeft');
+    await page.keyboard.down('KeyW');
+    for (let t = 0; t < seconds; t++) {
+      await sleep(1000);
+      const s = await status();
+      if (Math.hypot(s.east - from.east, s.north - from.north) >= metres) break;
+      peakTiles = Math.max(peakTiles, s.tiles);
+      peakMeshes = Math.max(peakMeshes, s.peakMeshes);
+      peakHeap = Math.max(peakHeap, await page.evaluate(() => window.ponderosa.heap()));
+      peakJs = Math.max(peakJs, await page.evaluate(() => (performance.memory ? performance.memory.usedJSHeapSize : 0)));
+    }
+    await page.keyboard.up('KeyW');
+    await page.keyboard.up('ShiftLeft');
+    const far = await status();
+    const flown = Math.hypot(far.east - from.east, far.north - from.north);
+    const farShot = await frame('city-flight');
+    check(colours(farShot) > 30, `the frame in flight is not flat (${colours(farShot)} colours)`);
+    const asked = tiles.filter((u) => u.endsWith('.tile.gz'));
+    const distinct = new Set(asked).size;
+    console.log(`flew ${flown.toFixed(0)} m: ${far.loads} loads, ${far.unloads} unloads, ${distinct} distinct tiles requested (${asked.length} requests), ` +
+      `peak ${peakTiles} tiles / ${peakMeshes} meshes resident, wasm heap ${(heap0 / 1048576).toFixed(0)} to ${(peakHeap / 1048576).toFixed(0)} MB, JS heap ${(peakJs / 1048576).toFixed(0)} MB, ` +
+      `${await page.evaluate(() => window.ponderosa.skipped())} queued tiles skipped, ${far.arrived} downloaded and waiting`);
+    check(flown >= metres * 0.9, `the flight crossed ${flown.toFixed(0)} m of the city`);
+    check(far.loads > 15 && far.unloads > 5, `tiles streamed in (${far.loads}) and out (${far.unloads}) on the way`);
+    check(distinct < total * 0.25, `tiles were requested on demand: ${distinct} of ${total}`);
+    check(peakTiles <= 60 && peakMeshes <= 256, `resident tiles and meshes stay bounded (${peakTiles} tiles, ${peakMeshes} meshes)`);
+    check(peakHeap < 1.5 * 1073741824, `the wasm heap stays under 1.5 GB (${(peakHeap / 1048576).toFixed(0)} MB)`);
+    check(far.arrived <= 12, `few downloaded tiles wait unused (${far.arrived})`);
+    await page.keyboard.press('KeyF');
+  }
 
   try {
     // First frame: the page reports ready once the start's surroundings are on the GPU.
@@ -132,6 +209,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(first.street !== '', `the start is on a street: ${JSON.stringify(first.street)}`);
     check(Math.abs(first.height - 1.7) < 1.5, `and on the ground (${first.height} m up)`);
     await page.focus('#view');
+    if (city) {
+      await cityRun(first, Date.now() - began);
+      check(errors.length === 0, 'no page errors or failed downloads' + (errors.length ? ': ' + errors.slice(0, 5).join('; ') : ''));
+      await browser.close();
+      console.log('smoke passed');
+      return;
+    }
     if (!phone) {
       // Walk forward with the real key and read how far it went.
       await page.keyboard.down('KeyW');
@@ -162,9 +246,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await sleep(1500);
       check((await status()).flying === 0, 'F lands');
       await page.keyboard.press('KeyR');
-      await sleep(500);
+      await page.waitForFunction(([x, z]) => { const s = window.ponderosa.status(); return Math.hypot(s.x - x, s.z - z) < 3; }, [first.x, first.z], { timeout: 30000 });
       const home = await status();
-      check(Math.hypot(home.x - first.x, home.z - first.z) < 3 && Math.abs(home.yaw - first.yaw) < 3, `R returns to the start, facing the same way (start ${first.x} ${first.z} facing ${first.yaw}; now ${home.x} ${home.z} facing ${home.yaw}, ${home.flying ? 'flying' : 'walking'} ${home.height} m up, ${home.tiles} tiles)`);
+      check(Math.hypot(home.x - first.x, home.z - first.z) < 3 && Math.abs(((home.yaw - first.yaw + 540) % 360 + 360) % 360 - 180) < 3, `R returns to the start, facing the same way (start ${first.x} ${first.z} facing ${first.yaw}; now ${home.x} ${home.z} facing ${home.yaw}, ${home.flying ? 'flying' : 'walking'} ${home.height} m up, ${home.tiles} tiles)`);
     } else {
       const cdp = await context.newCDPSession(page);
       const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });

@@ -2,6 +2,9 @@
 
   python tools/build_site.py <build-web> <tiles> <out> [--streets FILE]
 
+The city (build/fort-collins) is built the same way, with no --streets: its manifest names its streets and its overview,
+and both go into the site. Only the tiles near the player are ever downloaded, so the site is large (about 400 MB) but a visit is not.
+
 The tiles go up gzipped, at level 9, and the page unpacks them, so they stay small on any host and
 nothing has to compress them on the way. `--streets` appends a file of `street`, `road` and `sign` lines to the manifest
 (data/test-streets.txt names the streets of the small test area, which `ponderosa build` leaves unnamed). It uses only the
@@ -60,7 +63,18 @@ def main(argv: list[str]) -> int:
     if streets:
         manifest = manifest.rstrip("\n") + "\n" + streets.read_text()
     (out / "tiles" / "manifest.txt").write_text(manifest)
-    shutil.copy(ROOT / "data" / "start-landmarks.csv", out / "tiles" / "start-landmarks.csv")  # the Places panel (G) and the guided walk (T)
+    # The Places panel (G) and the guided walk (T): the tile set's own landmark list when it has one, else the repository's.
+    landmarks = tiles / "start-landmarks.csv"
+    shutil.copy(landmarks if landmarks.is_file() else ROOT / "data" / "start-landmarks.csv", out / "tiles" / "start-landmarks.csv")
+    # The overview (far terrain, the start map) when the manifest names one: a city has it, the small test area does not.
+    named = re.search(r"^overview\s+(\S+)", manifest, re.M)
+    if named:
+        overview = tiles / named.group(1)
+        if not overview.is_file():
+            print(f"the manifest names {named.group(1)}, which is not in {tiles}", file=sys.stderr)
+            shutil.rmtree(out)
+            return 1
+        (out / "tiles" / (overview.name + ".gz")).write_bytes(gzipped(overview.read_bytes()))
     raw = packed = 0
     for tile in sorted(tiles.glob("*.tile")):
         data = tile.read_bytes()

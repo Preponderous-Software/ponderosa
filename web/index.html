@@ -65,6 +65,12 @@
   .row output { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
   .row button { width: 48px; padding: 0; font-size: 20px; }
   .row input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--accent); }
+  #streetSection { display: none; }
+  #streetSection.has { display: block; }
+  #streetSearch { width: 100%; min-height: 44px; box-sizing: border-box; font: inherit; padding: 0 10px; }
+  #streetList { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; max-height: 40vh; overflow-y: auto; }
+  #streetList button { width: 100%; min-height: 44px; text-align: left; font-weight: 600; }
+  #streetList .none { color: var(--dim); padding: 6px; }
   #placesSection { display: none; }
   #placesSection.has { display: block; }
   #placeList { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
@@ -106,6 +112,11 @@
     <h3>Places</h3>
     <ol id="placeList" aria-label="Places to go to"></ol>
     <div class="walkbtns"><button id="walkBtn">Guided walk</button><button id="walkStopBtn">Stop walk</button></div>
+  </div>
+  <div id="streetSection">
+    <h3>Streets</h3>
+    <input id="streetSearch" type="search" placeholder="Find a street, such as Mountain" autocomplete="off" aria-label="Find a street">
+    <ul id="streetList" aria-label="Streets that match"></ul>
   </div>
   <h3>Time of day</h3>
   <div class="presets" id="timePresets" role="group" aria-label="Time of day presets">
