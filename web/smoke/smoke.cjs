@@ -164,7 +164,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await page.keyboard.press('KeyR');
       await sleep(500);
       const home = await status();
-      check(Math.hypot(home.x - first.x, home.z - first.z) < 3 && Math.abs(home.yaw - first.yaw) < 3, `R returns to the start, facing the same way (start ${first.x} ${first.z} facing ${first.yaw}; now ${home.x} ${home.z} facing ${home.yaw}, ${home.flying ? 'flying' : 'walking'} ${home.height} m up, ${home.tiles} tiles)`);
+      check(Math.hypot(home.x - first.x, home.z - first.z) < 3 && Math.abs(((home.yaw - first.yaw) % 360 + 540) % 360 - 180) < 3, `R returns to the start, facing the same way (start ${first.x} ${first.z} facing ${first.yaw}; now ${home.x} ${home.z} facing ${home.yaw}, ${home.flying ? 'flying' : 'walking'} ${home.height} m up, ${home.tiles} tiles)`);
     } else {
       const cdp = await context.newCDPSession(page);
       const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
