@@ -4,10 +4,10 @@
 2. Push a bare tag, such as `0.1.0`. The Release workflow builds the Windows program and attaches
    `ponderosa-old-town-sample-windows.zip`: the program with the Old Town sample that CI can build.
 3. The whole city is too large to build in CI, so its download is assembled here. Write its street names first, for
-   the start screen's street search (streetkit's `names` asks Overpass, which fails for a whole city):
+   the start screen's street search (for a city, streetkit reads them from the pinned extract, offline):
 
    ```sh
-   uv run --extra city python tools/street_names.py build/fort-collins-raw
+   uv run --extra city ponderosa names --area city.json
    ```
 
    Build the city from the pinned sources (see the README; `--resume` keeps finished tiles and still rewrites the
