@@ -399,6 +399,72 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await page.focus('#view');
     }
 
+    // Bookmarks: save a spot (named, and with B), go back to it from elsewhere, delete and undo, and keep them in the browser.
+    {
+      const settled = () => page.waitForFunction(() => { const s = window.ponderosa.status(); return s.waiting === 0 && !s.flying && Math.abs(s.height - 1.7) < 1.5; }, null, { timeout: 120000 });
+      const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('ponderosa.bookmarks') || '[]'));
+      check((await stored()).length === 0, 'a new visitor has no bookmarks');
+      const here = await status();
+      await phoneTap('#panelBtn');
+      await page.locator('#bookmarkSection').waitFor({ state: 'visible' });
+      await page.locator('#bookmarkName').fill('  Corner   shop ');
+      await phoneTap('#bookmarkSave');
+      let marks = await stored();
+      check(marks.length === 1 && marks[0].name === 'Corner shop' && Math.abs(marks[0].e - here.east) < 3 && Math.abs(marks[0].n - here.north) < 3 && marks[0].m === 0,
+        `Save keeps the spot under its name, tidied: ${JSON.stringify(marks[0])}`);
+      check((await page.textContent('#bookmarkList')).includes('Corner shop'), 'and the list shows it');
+      check((await page.inputValue('#bookmarkName')) === '', 'and the name box is empty again');
+      // From the air, with B: the name is the street or "Spot N", and the spot is flying.
+      await phoneTap('#panelClose');
+      await page.focus('#view');
+      if (phone) await page.locator('#flyBtn').tap(); else await page.keyboard.press('KeyF');
+      await page.waitForFunction(() => window.ponderosa.status().flying === 1, null, { timeout: 10000 });
+      if (!phone) {
+        await page.keyboard.press('KeyB');
+        marks = await stored();
+        check(marks.length === 2 && marks[1].m === 2, `B saves where the player flies (${JSON.stringify(marks[1])})`);
+        check((await page.textContent('#note')).startsWith('Saved '), 'and says so');
+      } else {
+        await phoneTap('#panelBtn');
+        await phoneTap('#bookmarkSave');
+        await phoneTap('#panelClose');
+        marks = await stored();
+        check(marks.length === 2 && marks[1].m === 2, 'Save keeps the flying spot');
+      }
+      // Away from both: back to the start on the ground, then go to the first bookmark.
+      await page.keyboard.press('KeyR');
+      await settled();
+      await phoneTap('#panelBtn');
+      await phoneTap('#bookmarkList .bookmark:nth-child(1) button:first-child');
+      await page.waitForFunction(() => /^Back at /.test(document.getElementById('note').textContent), null, { timeout: 10000 });
+      await settled();
+      const back = await status();
+      check(Math.hypot(back.east - marks[0].e, back.north - marks[0].n) < 6, `a bookmark takes the player back to it (${back.east} ${back.north} vs ${marks[0].e} ${marks[0].n})`);
+      check(await page.locator('#panel').isHidden(), 'and closes the panel');
+      // The flying one puts the player in the air again, as high as saved.
+      await phoneTap('#panelBtn');
+      await phoneTap('#bookmarkList .bookmark:nth-child(2) button:first-child');
+      await page.waitForFunction((h) => { const s = window.ponderosa.status(); return s.flying === 1 && s.waiting === 0 && Math.abs(s.height - h) < 1; }, marks[1].h, { timeout: 120000 });
+      const up = await status();
+      check(up.flying === 1 && Math.hypot(up.east - marks[1].e, up.north - marks[1].n) < 6, `the flying bookmark returns to the air, as high as saved (${up.height} m up, saved at ${marks[1].h})`);
+      if (phone) await page.locator('#flyBtn').tap(); else await page.keyboard.press('KeyF');
+      await sleep(500);
+      // Delete one: the row turns into an Undo row, and Undo puts it back in place.
+      await phoneTap('#panelBtn');
+      await phoneTap('#bookmarkList .bookmark:nth-child(1) button:last-child');
+      check((await stored()).length === 1 && (await page.textContent('#bookmarkList')).includes('Undo: put back Corner shop'), 'x deletes a bookmark and offers Undo');
+      await phoneTap('#bookmarkList .bookmarkUndo');
+      marks = await stored();
+      check(marks.length === 2 && marks[0].name === 'Corner shop', 'Undo puts it back where it was');
+      // Closing the panel settles a delete.
+      await phoneTap('#bookmarkList .bookmark:nth-child(2) button:last-child');
+      await phoneTap('#panelClose');
+      await phoneTap('#panelBtn');
+      check((await stored()).length === 1 && !(await page.textContent('#bookmarkList')).includes('Undo'), 'closing the panel keeps the delete, and the Undo row is gone');
+      await phoneTap('#panelClose');
+      await page.focus('#view');
+    }
+
     // Settings: change them, and they are still changed after a reload.
     await phoneTap('#panelBtn');
     const viewBefore = await page.textContent('#viewOut');

@@ -58,6 +58,14 @@
   #panel dt { font-weight: 700; color: var(--accent); } #panel dd { margin: 0; color: var(--dim); }
   body:not(.touch) #panel .keys { display: grid; } body.touch #panel .fingers { display: grid; }
   body.touch .desktop-only { display: none; }
+  #bookmarkSection { display: block; }
+  .bookmarkAdd { display: grid; grid-template-columns: minmax(0, 1fr) 80px; gap: 6px; margin-bottom: 8px; }
+  #bookmarkName { min-height: 44px; box-sizing: border-box; padding: 0 10px; font: inherit; }
+  #bookmarkSave[aria-disabled="true"] { opacity: 0.45; }
+  .bookmark { display: grid; grid-template-columns: minmax(0, 1fr) 48px; gap: 6px; margin-bottom: 6px; }
+  .bookmark button, .bookmarkUndo { min-height: 44px; touch-action: manipulation; }
+  .bookmark button:first-child, .bookmarkUndo { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bookmarkUndo { display: block; width: 100%; margin-bottom: 6px; }
   .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .presets button { padding: 0 4px; min-height: 44px; }
   .row { display: flex; align-items: center; gap: 8px; min-height: 48px; }
@@ -102,7 +110,7 @@
     <dt>W A S D</dt><dd>Walk. Shift runs</dd><dt>Mouse</dt><dd>Drag to look</dd><dt>Space</dt><dd>Jump</dd>
     <dt>F, E, Q</dt><dd>Fly, climb, descend</dd><dt>R</dt><dd>Back to the start</dd>
     <dt>G</dt><dd>Places: pick a landmark with a click or a number</dd><dt>T, Shift+T</dt><dd>Guided walk: next landmark or skip, stop</dd>
-    <dt>1 to 4, [ ]</dt><dd>Time of day, an hour earlier or later</dd><dt>H, Tab</dt><dd>This panel, the status box</dd>
+    <dt>B</dt><dd>Bookmarks: save this spot, and list them</dd><dt>1 to 4, [ ]</dt><dd>Time of day, an hour earlier or later</dd><dt>H, Tab</dt><dd>This panel, the status box</dd>
   </dl>
   <dl class="fingers">
     <dt>Left stick</dt><dd>Walk. Push it to the edge to run</dd><dt>Drag</dt><dd>Anywhere else to look around</dd>
@@ -117,6 +125,14 @@
     <h3>Streets</h3>
     <input id="streetSearch" type="search" placeholder="Find a street, such as Mountain" autocomplete="off" aria-label="Find a street">
     <ul id="streetList" aria-label="Streets that match"></ul>
+  </div>
+  <div id="bookmarkSection">
+    <h3>Bookmarks</h3>
+    <div class="bookmarkAdd">
+      <input id="bookmarkName" type="text" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="Name this spot" aria-label="Name for this spot">
+      <button id="bookmarkSave" title="Save this spot (B)">Save</button>
+    </div>
+    <div id="bookmarkList"></div>
   </div>
   <h3>Time of day</h3>
   <div class="presets" id="timePresets" role="group" aria-label="Time of day presets">

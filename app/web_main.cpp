@@ -402,6 +402,25 @@ EMSCRIPTEN_KEEPALIVE const char* pon_walk_state() {
     return game->walkJson.c_str();
 }
 
+// Moves the player to a spot, in manifest eastings and northings, for the page's bookmarks. flying is 0 on foot, 1 in the
+// air, height metres above the ground. Returns 0 for a spot off the map. The tile may still have to arrive, so the player
+// is set down on its ground a few frames later, as for a landmark or a street.
+EMSCRIPTEN_KEEPALIVE int pon_travel(double east, double north, float yaw, float pitch, int flying, float height) {
+    if (!game || !game->stream) return 0;
+    const double size = game->manifest.tileSize;
+    if (!game->manifest.has({static_cast<int>(std::floor(east / size)), static_cast<int>(std::floor(north / size))})) return 0;
+    ponderosa::Walker& w = game->walker;
+    w.x = static_cast<float>(east - game->origin.ix * size);
+    w.z = static_cast<float>((game->origin.iy + 1) * size - north);
+    w.yawDeg = std::fmod(std::fmod(yaw, 360.0f) + 360.0f, 360.0f);
+    w.pitchDeg = std::clamp(pitch, -85.0f, 85.0f);
+    w.hop = w.hopSpeed = 0;
+    game->flying = flying != 0;
+    game->settleHeight = game->flying ? std::max(height, 1.0f) : ponderosa::kEyeHeight;
+    game->settling = true;
+    return 1;
+}
+
 EMSCRIPTEN_KEEPALIVE void pon_jump() {
     if (game && !game->flying) game->walker.jump();
 }
