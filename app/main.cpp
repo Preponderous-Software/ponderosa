@@ -53,7 +53,6 @@ constexpr int kA = 4, kD = 7, kE = 8, kF = 9, kP = 19, kQ = 20, kSpace = 44, kLe
 
 constexpr int kG = 10, kT = 23;
 constexpr int kK = 14, kSlash = 56, kB = 5, kDelete = 76, kM = 16, kEnter = 40, kKeypadEnter = 88, k1 = 30;
-constexpr float kGlyph = 16, kLineGap = 22;  // HUD text, in pixels
 
 constexpr const char* kUsage =
     "ponderosa: walk or fly a map of tiles built by `uv run ponderosa build`\n"
@@ -80,6 +79,9 @@ constexpr const char* kUsage =
     "  --cascades N       shadow cascades, 0 to 4 (default 4; 0 turns shadows off, for timing the rest)\n"
     "  --minimap          draw the corner minimap in a screenshot\n"
     "  --places           draw the Places panel (G) in a screenshot\n"
+    "  --big-map          draw the large map (Shift+M) in a screenshot\n"
+    "  --help-panel       draw the help (H) in a screenshot\n"
+    "  --ui-scale S       text and panel size, 0.75 to 2 (default: follows the window; or ui_scale in the settings)\n"
     "  --guided           start the guided walk (T) before the screenshot\n"
     "  --start-screen     draw the start screen; --east/--north mark \"you were here\", --start-pick N selects a row\n"
     "\n"
@@ -97,7 +99,8 @@ struct Args {
     double uploadBudget = 2;  // ms of a tile's upload one frame may spend; a tile arrives over several frames
     float time = 0.45f, yaw = 40, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
     int width = 1280, height = 720, bench = 0, startPick = 0, cascades = 4;
-    bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false, startScreen = false, minimap = false, places = false, guided = false, benchWalk = false, syncTiles = false, benchUnpaced = false;  // startGiven: a flag chose where to start
+    float uiScale = 0;  // --ui-scale: text and panel size, 0.75 to 2 (0: follow the window, or the saved setting)
+    bool headless = false, run = false, hud = false, radiusGiven = false, startGiven = false, startScreen = false, minimap = false, bigMap = false, helpPanel = false, places = false, guided = false, benchWalk = false, syncTiles = false, benchUnpaced = false;  // startGiven: a flag chose where to start
 };
 
 bool parse(int argc, char** argv, Args& a) {
@@ -107,7 +110,7 @@ bool parse(int argc, char** argv, Args& a) {
             std::fputs(kUsage, stdout);
             std::exit(0);
         }
-        const bool flag = k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--start-screen" || k == "--minimap" || k == "--places" || k == "--guided" || k == "--bench-walk" || k == "--sync-tiles" || k == "--bench-unpaced";
+        const bool flag = k == "--fly" || k == "--headless" || k == "--run" || k == "--hud" || k == "--start-screen" || k == "--minimap" || k == "--big-map" || k == "--help-panel" || k == "--places" || k == "--guided" || k == "--bench-walk" || k == "--sync-tiles" || k == "--bench-unpaced";
         if (!flag && k.rfind("--", 0) == 0 && i + 1 >= argc) {
             std::fprintf(stderr, "ponderosa: %s needs a value (--help lists the options)\n", k.c_str());
             return false;
@@ -169,6 +172,9 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--start-screen") a.startScreen = true;
         else if (k == "--minimap") a.minimap = true;
         else if (k == "--places") a.places = true;
+        else if (k == "--big-map") a.bigMap = true;
+        else if (k == "--help-panel") a.helpPanel = true;
+        else if (k == "--ui-scale") a.uiScale = static_cast<float>(number(k, val()));
         else if (k == "--guided") a.guided = true;
         else if (k == "--start-pick") a.startPick = static_cast<int>(number(k, val()));
         else if (k == "--screenshot") a.screenshot = val();
@@ -387,10 +393,12 @@ int main(int argc, char** argv) {
     light.fog = 1;
 
     int w = a.width, h = a.height;
+    const float uiSetting = a.uiScale > 0 ? std::clamp(a.uiScale, ponderosa::kMinUiScale, ponderosa::kMaxUiScale) : saved.uiScale;  // 0: follow the window
+    ponderosa::UiMetrics ui = ponderosa::uiMetrics(ponderosa::uiScaleFor(uiSetting, w, h));
     bool flying = a.fly, hud = a.hud || (!a.headless && saved.panel);
     float flySpeed = saved.flySpeed, walkSpeed = saved.walkSpeed, sensitivity = saved.sensitivity, fov = saved.fov, zoom = 1, fps = 60;
     bool invertLook = saved.invertLook, minimap = a.headless ? a.minimap : saved.minimap;
-    bool helpOpen = !a.headless, helpAtStart = helpOpen, mouseHeld = false, hurrying = false;
+    bool helpOpen = !a.headless || a.helpPanel, helpAtStart = helpOpen, mouseHeld = false, hurrying = false;
     std::string note;  // a passing message: what just happened, or why it did not
     float noteLeft = 0;
     auto say = [&](const std::string& text) {
@@ -407,7 +415,7 @@ int main(int argc, char** argv) {
         }
         std::vector<StrataText> labels;
         for (size_t i = 0; i < lines.size(); ++i)
-            labels.push_back({x, y + static_cast<float>(i) * kLineGap, kGlyph, STRATA_TEXT_SHADOW, {color[0], color[1], color[2], color[3]}, lines[i].c_str()});
+            labels.push_back({x, y + static_cast<float>(i) * ui.lineGap, ui.glyph, STRATA_TEXT_SHADOW, {color[0], color[1], color[2], color[3]}, lines[i].c_str()});
         return check(strata_submit_text(engine, labels.data(), static_cast<int32_t>(labels.size())), "text");
     };
 
@@ -624,7 +632,7 @@ int main(int argc, char** argv) {
     float miniSize = 0;
     auto drawMinimap = [&]() -> bool {
         if (!minimap || overview.empty()) return true;
-        const float size = ponderosa::minimapSize(w, h), margin = 10;
+        const float size = ponderosa::minimapSize(w, h, ui.scale), margin = 10 * ui.scale;
         const double east = origin.ix * static_cast<double>(manifest.tileSize) + walker.x;
         const double north = (origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z;
         const ponderosa::MapView view = ponderosa::minimapView(static_cast<float>(w) - size - margin, static_cast<float>(h) - size - margin, size, east, north, 3);
@@ -650,19 +658,20 @@ int main(int argc, char** argv) {
         for (const auto& c : ponderosa::headingArrow(view.toX(east), view.toY(north), walker.yawDeg))
             shapes.push_back({c.x, c.y, c.w, c.h, {static_cast<float>(c.r) / 255.0f, static_cast<float>(c.g) / 255.0f, static_cast<float>(c.b) / 255.0f, 1}});
         if (!check(strata_submit_rects(engine, shapes.data(), static_cast<int32_t>(shapes.size())), "minimap marks")) return false;
-        const StrataText north8{view.x + size / 2 - 4, view.y + 3, 8, STRATA_TEXT_SHADOW, {1, 1, 1, 1}, "N"};
+        const StrataText north8{view.x + size / 2 - 4 * ui.scale, view.y + 3 * ui.scale, ui.small * 2 / 3, STRATA_TEXT_SHADOW, {1, 1, 1, 1}, "N"};
         return check(strata_submit_text(engine, &north8, 1), "minimap north");
     };
     // ---- The large map (Shift+M, or a click on the minimap): the start screen's map, with the player on it. ----
-    bool bigMap = false, mapMouseWas = false, mapPressed = false, mapDragging = false;
+    bool bigMap = a.bigMap && a.headless && !overview.empty(), mapMouseWas = false, mapPressed = false, mapDragging = false;
     float mapPressX = 0, mapPressY = 0;
     ponderosa::BigMapCamera mapCam;
     const ponderosa::WorldBox bigBox = ponderosa::overviewBox(overview);
+    if (bigMap) mapCam = {1, bigBox.west + bigBox.spanEast / 2, bigBox.north - bigBox.spanNorth / 2};  // a --big-map render: the whole city
     size_t longestPlace = 0;
     for (const auto& p : mapPlaces) longestPlace = std::max(longestPlace, p.name.size());
     std::vector<StrataRect> bigRects;
     std::vector<double> bigFor;  // what bigRects were built for: window, zoom and centre
-    auto bigLayout = [&]() { return ponderosa::bigMapLayout(w, h, longestPlace); };
+    auto bigLayout = [&]() { return ponderosa::bigMapLayout(w, h, longestPlace, ui.scale); };
     auto bigView = [&]() {
         ponderosa::clampCamera(mapCam, bigLayout(), bigBox);
         return ponderosa::cameraView(mapCam, bigLayout(), bigBox);
@@ -697,11 +706,11 @@ int main(int argc, char** argv) {
             shapes.push_back({px - half - 2, py - half - 2, 2 * half + 4, 2 * half + 4, {0.02f, 0.02f, 0.02f, 1}});
             shapes.push_back({px - half, py - half, 2 * half, 2 * half, {lit ? 1.0f : 0.9f, lit ? 0.95f : 0.55f, lit ? 0.4f : 0.1f, 1}});
             const float digits = static_cast<float>(std::to_string(i + 1).size());
-            labelPins.push_back({px, py, digits * 12 + 2, 12});
+            labelPins.push_back({px, py, digits * ui.small + 2, ui.small});
             labelled.push_back(i);
         }
         // Numbers that crowd each other are moved apart and joined to their pins by a line.
-        const std::vector<ponderosa::LabelSpot> spots = ponderosa::layoutLabels(labelPins, lay.x, lay.y, lay.w, lay.h, 8);
+        const std::vector<ponderosa::LabelSpot> spots = ponderosa::layoutLabels(labelPins, lay.x, lay.y, lay.w, lay.h, std::round(8 * ui.scale));
         for (size_t k = 0; k < spots.size(); ++k) {
             if (!spots[k].leader) continue;
             const float tx = std::clamp(labelPins[k].x, spots[k].x, spots[k].x + labelPins[k].w), ty = std::clamp(labelPins[k].y, spots[k].y, spots[k].y + labelPins[k].h);
@@ -719,12 +728,13 @@ int main(int argc, char** argv) {
         if (!check(strata_submit_rects(engine, shapes.data(), static_cast<int32_t>(shapes.size())), "big map marks")) return false;
         const float white[4] = {1, 1, 1, 1}, gold[4] = {1, 0.85f, 0.35f, 1}, yellow[4] = {1, 0.9f, 0.5f, 1};
         const std::string title = lay.w < 520 ? "Click a spot to go there" : "Click a place or a spot on the map to go there";
-        if (!writeLines(std::max(8.0f, (static_cast<float>(w) - static_cast<float>(title.size()) * kGlyph) / 2), 10, title, white)) return false;
+        const std::string shownTitle = ponderosa::fitText(title, ui.cols(static_cast<float>(w)));
+        if (!writeLines(std::max(8.0f, (static_cast<float>(w) - static_cast<float>(shownTitle.size()) * ui.glyph) / 2), std::round(10 * ui.scale), shownTitle, white)) return false;
         std::vector<std::string> numbers, rowsText;
         for (size_t i = 0; i < mapPlaces.size(); ++i) numbers.push_back(std::to_string(i + 1));
         std::vector<StrataText> labels;
         for (size_t k = 0; k < spots.size(); ++k)
-            labels.push_back({spots[k].x, spots[k].y, 12, STRATA_TEXT_SHADOW, {gold[0], gold[1], gold[2], 1}, numbers[labelled[k]].c_str()});
+            labels.push_back({spots[k].x, spots[k].y, ui.small, STRATA_TEXT_SHADOW, {gold[0], gold[1], gold[2], 1}, numbers[labelled[k]].c_str()});
         if (!labels.empty() && !check(strata_submit_text(engine, labels.data(), static_cast<int32_t>(labels.size())), "big map numbers")) return false;
         if (lay.legend) {
             std::vector<StrataText> rowsOut;
@@ -745,24 +755,28 @@ int main(int argc, char** argv) {
         }
         // The hovered name, large and on a dark strip, so it reads over any ground.
         if (hover >= 0) {
-            const std::string name = std::to_string(hover + 1) + "  " + mapPlaces[static_cast<size_t>(hover)].name;
-            const float tw = static_cast<float>(name.size()) * kGlyph + 16, th = kGlyph + 12;
+            const std::string name = ponderosa::fitText(std::to_string(hover + 1) + "  " + mapPlaces[static_cast<size_t>(hover)].name, ui.cols(lay.w));
+            const float tw = ui.boxWidth(name.size()), th = ui.glyph + 12 * ui.scale;
             // At a fixed spot along the top of the map, so it never hides the crowded pins it names.
             const float tx = lay.x + 4, ty = lay.y + 4;
             const StrataRect strip{tx, ty, tw, th, {0, 0, 0, 0.88f}};
-            if (!check(strata_submit_rects(engine, &strip, 1), "big map name strip") || !writeLines(tx + 8, ty + 6, name, gold)) return false;
+            if (!check(strata_submit_rects(engine, &strip, 1), "big map name strip") || !writeLines(tx + ui.pad, ty + 6 * ui.scale, name, gold)) return false;
         }
-        const std::string hint = w < 760 ? "Wheel zooms. Drag moves. Esc closes"
+        const std::string hint0 = w < 760 ? "Wheel zooms. Drag moves. Esc closes"
             : w < 1150 ? "Mouse wheel or + - zooms. Drag or arrow keys move. 0 resets. Esc or M closes"
                        : "Mouse wheel or + - zooms. Drag or arrow keys move. 0 resets. 1-9 go to a landmark. Esc or M closes";
-        const StrataText hintText{std::max(4.0f, (static_cast<float>(w) - static_cast<float>(hint.size()) * 12) / 2), static_cast<float>(h) - 24, 12, STRATA_TEXT_SHADOW, {0.8f, 0.85f, 0.9f, 1}, hint.c_str()};
+        const std::string hint = ponderosa::fitText(hint0, ui.cols(static_cast<float>(w)) * ui.glyph / ui.small);
+        const StrataText hintText{std::max(4.0f, (static_cast<float>(w) - static_cast<float>(hint.size()) * ui.small) / 2), static_cast<float>(h) - std::round(24 * ui.scale), ui.small, STRATA_TEXT_SHADOW, {0.8f, 0.85f, 0.9f, 1}, hint.c_str()};
         if (!check(strata_submit_text(engine, &hintText, 1), "big map hint")) return false;
-        if (noteLeft > 0 && !writeLines((static_cast<float>(w) - static_cast<float>(note.size()) * kGlyph) / 2, static_cast<float>(h) - 56, note, yellow)) return false;
+        if (noteLeft > 0) {
+            const std::string shown = ponderosa::wrapText(note, ui.cols(static_cast<float>(w)));
+            if (!writeLines((static_cast<float>(w) - static_cast<float>(ponderosa::longestLine(shown)) * ui.glyph) / 2, static_cast<float>(h) - std::round(56 * ui.scale) - static_cast<float>(ponderosa::lineCount(shown) - 1) * ui.lineGap, shown, yellow)) return false;
+        }
         return true;
     };
     // The Places panel: the landmarks in a list, the highlighted one's kind beneath.
     auto drawPlacesPanel = [&]() -> bool {
-        const ponderosa::PlacesPanel panel = ponderosa::placesPanel(static_cast<float>(w), static_cast<float>(h), places.size());
+        const ponderosa::PlacesPanel panel = ponderosa::placesPanel(static_cast<float>(w), static_cast<float>(h), places.size(), ui.scale);
         const float white[4] = {1, 1, 1, 1}, gold[4] = {1, 0.85f, 0.35f, 1};
         std::vector<StrataRect> rects = {{0, 0, static_cast<float>(w), static_cast<float>(h), {0, 0, 0, 0.6f}},
                                          {panel.x, panel.y, panel.w, panel.h, {0, 0, 0, 0.75f}}};
@@ -787,7 +801,7 @@ int main(int argc, char** argv) {
     // The street search and the bookmark list share the Places panel's frame: a title, a hint, then the rows.
     auto drawSpotPanel = [&]() -> bool {
         const std::vector<ponderosa::SpotRow> rows = spotPanels.rows();
-        const ponderosa::PlacesPanel panel = ponderosa::placesPanel(static_cast<float>(w), static_cast<float>(h), rows.size());
+        const ponderosa::PlacesPanel panel = ponderosa::placesPanel(static_cast<float>(w), static_cast<float>(h), rows.size(), ui.scale);
         const float white[4] = {1, 1, 1, 1}, gold[4] = {1, 0.85f, 0.35f, 1};
         std::vector<StrataRect> rects = {{0, 0, static_cast<float>(w), static_cast<float>(h), {0, 0, 0, 0.6f}},
                                          {panel.x, panel.y, panel.w, panel.h - panel.rowHeight, {0, 0, 0, 0.75f}}};
@@ -803,67 +817,86 @@ int main(int argc, char** argv) {
                              {white[0], white[1], white[2], i == spotPanels.selected() ? 1.0f : 0.85f}, lines[i + 2].c_str()});
         return check(strata_submit_text(engine, texts.data(), static_cast<int32_t>(texts.size())), "spot panel text");
     };
-    // The guided walk's panel: how far to the next landmark and which way, with an arrow for it.
-    auto drawWalkPanel = [&]() -> bool {
-        if (!walk.active()) return true;
-        const ponderosa::Landmark& target = places[walk.next()];
-        const double east = origin.ix * static_cast<double>(manifest.tileSize) + walker.x;
-        const double north = (origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z;
-        const float turn = ponderosa::turnToFace(walker.yawDeg, east, north, target.east, target.north);
-        const std::string line = ponderosa::nextText(target.name, ponderosa::placeDistance(target, east, north), turn);
-        const std::string progress = "Stop " + std::to_string(walk.position() + 1) + " of " + std::to_string(walk.count()) + ": T skips, Shift+T stops";
-        const float white[4] = {1, 1, 1, 1};
-        const float width = static_cast<float>(std::max(line.size(), progress.size())) * kGlyph + 16, top = hud ? 7 * kLineGap + 24 : 8;
-        const StrataRect panel{8, top, width, 2 * kLineGap + 10, {0, 0, 0, 0.5f}};
-        return check(strata_submit_rects(engine, &panel, 1), "walk panel") && writeLines(16, top + 6, line + "\n" + progress, white);
-    };
+    // The HUD: the status panel, the guided walk's panel, the help, the minimap and the messages. ponderosa::hudLayout puts
+    // them where they do not run into each other at any window size.
     auto overlay = [&]() -> bool {
         if (bigMap) return drawBigMap();
-        const float yellow[4] = {1, 0.9f, 0.5f, 1};
-        if (noteLeft > 0) {  // above the corner minimap when it is wide enough to run under it
-            const float noteW = static_cast<float>(note.size()) * kGlyph, noteX = (static_cast<float>(w) - noteW) / 2, noteY = static_cast<float>(h) - 48;
-            const bool mapUp = minimap && !overview.empty();
-            if (!writeLines(noteX, mapUp ? ponderosa::aboveMinimap(w, h, noteX, noteW, noteY, kLineGap) : noteY, note, yellow)) return false;
+        const float white[4] = {1, 1, 1, 1}, yellow[4] = {1, 0.9f, 0.5f, 1}, orange[4] = {1, 0.55f, 0.3f, 1};
+        std::string status, walkLine, walkProgress;
+        float walkTurn = 0;
+        if (hud) {
+            // Shift's speed while it is held and the player is moving, the cruising speed otherwise.
+            const float cruise = flying ? flySpeed : walkSpeed;
+            const float shown = hurrying ? cruise * (flying ? streetkit::kFlyFastSpeed / streetkit::kFlySpeed : streetkit::kRunSpeed / streetkit::kWalkSpeed) : cruise;
+            // A tile that cannot be read is not coming: it is counted apart, not as "loading" for ever.
+            int unreadableNear = 0;
+            for (const auto& k : unreadable) {
+                const float cx = static_cast<float>((k.first + 0.5) * manifest.tileSize - origin.ix * static_cast<double>(manifest.tileSize)) - walker.x;
+                const float cz = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - (k.second + 0.5) * manifest.tileSize) - walker.z;
+                if (std::hypot(cx, cz) <= stream.viewRadius() + static_cast<float>(manifest.tileSize)) ++unreadableNear;
+            }
+            const ponderosa::HudState state{flying, shown, stream.viewRadius(),
+                                            walker.eyeY + walker.hop - stream.groundAt(walker.x, walker.z), walker.yawDeg, fps, stream.tileCount(), std::max(0, stream.waiting() - unreadableNear), light.time_of_day, unreadableNear};
+            status = ponderosa::hudText(state);
         }
-        if (!problem.empty()) {  // stays up: the tile is not coming back
-            const float orange[4] = {1, 0.55f, 0.3f, 1};
-            const size_t width = std::max(problem.find('\n'), problem.size() - problem.find('\n') - 1);
-            StrataRect strip{(static_cast<float>(w) - static_cast<float>(width) * kGlyph) / 2 - 8, static_cast<float>(h) - 110, static_cast<float>(width) * kGlyph + 16, 2 * kLineGap + 10, {0, 0, 0, 0.75f}};
-            if (minimap && !overview.empty()) strip.y = ponderosa::aboveMinimap(w, h, strip.x, strip.width, strip.y, strip.height);
-            if (!check(strata_submit_rects(engine, &strip, 1), "problem strip") || !writeLines(strip.x + 8, strip.y + 6, problem, orange)) return false;
+        const bool spotOpen = spotPanels.open() != ponderosa::SpotKind::None;
+        const bool listOpen = placesOpen || spotOpen;  // a full-screen list: the HUD is not drawn under it
+        const bool walking = walk.active() && !listOpen;
+        if (walking) {
+            const ponderosa::Landmark& target = places[walk.next()];
+            const double east = origin.ix * static_cast<double>(manifest.tileSize) + walker.x;
+            const double north = (origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z;
+            walkTurn = ponderosa::turnToFace(walker.yawDeg, east, north, target.east, target.north);
+            walkLine = ponderosa::nextText(target.name, ponderosa::placeDistance(target, east, north), walkTurn);
+            walkProgress = "Stop " + std::to_string(walk.position() + 1) + " of " + std::to_string(walk.count()) + ": T skips, Shift+T stops";
         }
-        if (!a.headless && !mouseHeld && !placesOpen && spotPanels.open() == ponderosa::SpotKind::None) {
-            const std::string freed = helpOpen ? "Click to look around. Esc closes the help." : "Click to look around. Esc again quits.";
-            const float room = helpOpen ? static_cast<float>(w) - 33 * kGlyph - 24 : static_cast<float>(w);  // clear of the help panel
-            if (!writeLines(std::max(8.0f, (room - static_cast<float>(freed.size()) * kGlyph) / 2), 7 * kLineGap + 34, freed, yellow)) return false;
+        const std::string freed = helpOpen ? "Click to look around. Esc closes the help." : "Click to look around. Esc again quits.";
+        const char* helpPage = ponderosa::kHelpText;
+        ponderosa::HudWants want;
+        want.status = hud && !listOpen;
+        want.help = helpOpen && !listOpen;
+        want.minimap = minimap && !overview.empty() && !listOpen;
+        want.walk = walking;
+        want.statusRows = ponderosa::lineCount(status);
+        want.statusCols = std::max<size_t>(24, ponderosa::longestLine(status));  // "tiles   123 +45 loading" fits
+        want.helpCols = ponderosa::longestLine(helpPage);
+        want.helpRows = ponderosa::lineCount(helpPage);
+        want.walkChars = std::max(walkLine.size(), walkProgress.size());
+        want.hintChars = !a.headless && !mouseHeld && !listOpen ? freed.size() : 0;
+        if (noteLeft > 0) want.note = note;
+        want.problem = problem;
+        const ponderosa::HudLayout lay = ponderosa::hudLayout(w, h, ui.scale, want);
+        if (!lay.note.empty() && !writeLines(lay.note.x, lay.note.y, lay.noteShown, yellow)) return false;
+        if (!lay.problem.empty()) {  // stays up: the tile is not coming back
+            const StrataRect strip{lay.problem.x - ui.pad, lay.problem.y - 6 * ui.scale, lay.problem.w + 2 * ui.pad, lay.problem.h + 10 * ui.scale, {0, 0, 0, 0.75f}};
+            if (!check(strata_submit_rects(engine, &strip, 1), "problem strip") || !writeLines(lay.problem.x, lay.problem.y, lay.problemShown, orange)) return false;
         }
+        if (!lay.hint.empty() && !writeLines(lay.hint.x, lay.hint.y, ponderosa::wrapText(freed, lay.hintCols), yellow)) return false;
         if (placesOpen) return drawPlacesPanel();
-        if (spotPanels.open() != ponderosa::SpotKind::None) return drawSpotPanel();
-        if (helpOpen) {
-            const float white[4] = {1, 1, 1, 1};
-            const StrataRect panel{static_cast<float>(w) - 33 * kGlyph - 24, 8, 33 * kGlyph + 16, (1.0f + static_cast<float>(std::count(ponderosa::kHelpText, ponderosa::kHelpText + std::strlen(ponderosa::kHelpText), '\n'))) * kLineGap + 10, {0, 0, 0, 0.72f}};
-            if (!check(strata_submit_rects(engine, &panel, 1), "help panel") ||
-                !writeLines(panel.x + 8, 14, ponderosa::kHelpText, white))
+        if (spotOpen) return drawSpotPanel();
+        if (!lay.help.empty()) {
+            const StrataRect panel{lay.help.x, lay.help.y, lay.help.w, lay.help.h, {0, 0, 0, 0.72f}};
+            const ponderosa::UiMetrics& hm = lay.helpMetrics;
+            std::vector<std::string> lines(1);
+            for (const char* c = helpPage; *c; ++c) {
+                if (*c == '\n') lines.emplace_back();
+                else lines.back().push_back(*c);
+            }
+            std::vector<StrataText> labels;
+            for (size_t i = 0; i < lines.size(); ++i)
+                labels.push_back({panel.x + hm.pad, panel.y + 6 * hm.scale + static_cast<float>(i) * hm.lineGap, hm.glyph, STRATA_TEXT_SHADOW, {1, 1, 1, 1}, lines[i].c_str()});
+            if (!check(strata_submit_rects(engine, &panel, 1), "help panel") || !check(strata_submit_text(engine, labels.data(), static_cast<int32_t>(labels.size())), "help text")) return false;
+        }
+        if (!lay.minimap.empty() && !drawMinimap()) return false;
+        if (!lay.walk.empty()) {
+            const StrataRect panel{lay.walk.x, lay.walk.y, lay.walk.w, lay.walk.h, {0, 0, 0, 0.5f}};
+            if (!check(strata_submit_rects(engine, &panel, 1), "walk panel") ||
+                !writeLines(lay.walk.x + ui.pad, lay.walk.y + 6 * ui.scale, ponderosa::fitText(walkLine, lay.walkCols) + "\n" + ponderosa::fitText(walkProgress, lay.walkCols), white))
                 return false;
         }
-        if (!drawMinimap() || !drawWalkPanel()) return false;
-        if (!hud) return true;
-        // Shift's speed while it is held and the player is moving, the cruising speed otherwise.
-        const float cruise = flying ? flySpeed : walkSpeed;
-        const float shown = hurrying ? cruise * (flying ? streetkit::kFlyFastSpeed / streetkit::kFlySpeed : streetkit::kRunSpeed / streetkit::kWalkSpeed) : cruise;
-        // A tile that cannot be read is not coming: it is counted apart, not as "loading" for ever.
-        int unreadableNear = 0;
-        for (const auto& k : unreadable) {
-            const float cx = static_cast<float>((k.first + 0.5) * manifest.tileSize - origin.ix * static_cast<double>(manifest.tileSize)) - walker.x;
-            const float cz = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - (k.second + 0.5) * manifest.tileSize) - walker.z;
-            if (std::hypot(cx, cz) <= stream.viewRadius() + static_cast<float>(manifest.tileSize)) ++unreadableNear;
-        }
-        const ponderosa::HudState state{flying, shown, stream.viewRadius(),
-                                        walker.eyeY + walker.hop - stream.groundAt(walker.x, walker.z), walker.yawDeg, fps, stream.tileCount(), std::max(0, stream.waiting() - unreadableNear), light.time_of_day, unreadableNear};
-        const std::string text = ponderosa::hudText(state);
-        const float white[4] = {1, 1, 1, 1};
-        const StrataRect panel{8, 8, 24 * kGlyph + 16, 7 * kLineGap + 10, {0, 0, 0, 0.5f}};  // "tiles   123 +45 loading" fits
-        return check(strata_submit_rects(engine, &panel, 1), "status panel") && writeLines(16, 14, text, white);
+        if (lay.status.empty()) return true;
+        const StrataRect panel{lay.status.x, lay.status.y, lay.status.w, lay.status.h, {0, 0, 0, 0.5f}};
+        return check(strata_submit_rects(engine, &panel, 1), "status panel") && writeLines(panel.x + ui.pad, panel.y + 6 * ui.scale, status, white);
     };
     auto draw = [&]() -> bool {
         float ahead[3];
@@ -1156,6 +1189,7 @@ int main(int argc, char** argv) {
         now.spotFlying = flying;
         now.spotAltitude = std::max(1.0f, walker.eyeY - stream.groundAt(walker.x, walker.z));
         now.bookmarks = bookmarks;
+        now.uiScale = saved.uiScale;
         return now;
     };
     // Carries out what a key or click in either panel meant.
@@ -1413,7 +1447,10 @@ int main(int argc, char** argv) {
             }
             switch (e.type) {
             case STRATA_EVENT_QUIT: running = false; break;
-            case STRATA_EVENT_RESIZED: strata_get_drawable_size(engine, &w, &h); break;
+            case STRATA_EVENT_RESIZED:
+                strata_get_drawable_size(engine, &w, &h);
+                ui = ponderosa::uiMetrics(ponderosa::uiScaleFor(uiSetting, w, h));
+                break;
             case STRATA_EVENT_KEY_DOWN:
                 if (e.scancode >= 0 && e.scancode < 256) held[e.scancode] = true;
                 if (startScreen && searching) {
@@ -1648,13 +1685,13 @@ int main(int argc, char** argv) {
             case STRATA_EVENT_MOUSE_BUTTON_DOWN:
                 if (spotPanels.open() != ponderosa::SpotKind::None) {
                     if (e.button == 1) {
-                        const int row = ponderosa::placeRowAt(ponderosa::placesPanel(static_cast<float>(w), static_cast<float>(h), spotPanels.rows().size()), e.x, e.y);
+                        const int row = ponderosa::placeRowAt(ponderosa::placesPanel(static_cast<float>(w), static_cast<float>(h), spotPanels.rows().size(), ui.scale), e.x, e.y);
                         if (row >= 0) spotAction(spotPanels.click(static_cast<size_t>(row)));
                     }
                     break;
                 }
                 if (placesOpen) {
-                    const int row = e.button == 1 ? ponderosa::placeRowAt(ponderosa::placesPanel(static_cast<float>(w), static_cast<float>(h), places.size()), e.x, e.y) : -1;
+                    const int row = e.button == 1 ? ponderosa::placeRowAt(ponderosa::placesPanel(static_cast<float>(w), static_cast<float>(h), places.size(), ui.scale), e.x, e.y) : -1;
                     if (row >= 0 && goToPlace(static_cast<size_t>(row))) closePlaces();
                     break;
                 }

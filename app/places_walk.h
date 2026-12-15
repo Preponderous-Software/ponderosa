@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "landmarks.h"
+#include "ui_scale.h"
 
 namespace ponderosa {
 
@@ -115,18 +116,25 @@ struct PlacesPanel {
     size_t count = 0;
 };
 
-inline PlacesPanel placesPanel(float screenW, float screenH, size_t count) {
+// `scale` is the text scale (0 follows the window). The text shrinks, to 8 pixels at the least, until the whole panel fits.
+inline PlacesPanel placesPanel(float screenW, float screenH, size_t count, float scale = 0) {
     PlacesPanel p;
-    p.count = count;
-    p.glyph = screenH >= 520 ? 16.0f : 12.0f;
-    p.rowHeight = p.glyph + 6;
-    p.columns = static_cast<size_t>(std::clamp((screenW - 48) / p.glyph, 20.0f, 64.0f));
-    p.w = static_cast<float>(p.columns) * p.glyph + 16;
-    p.x = (screenW - p.w) / 2;
-    p.y = 12;
-    p.rowsTop = p.y + 8 + 2 * p.rowHeight;  // a title row and the row that explains T
-    p.kindTop = p.rowsTop + static_cast<float>(count) * p.rowHeight + p.rowHeight / 2;
-    p.h = p.kindTop + p.rowHeight + 8 - p.y;
+    if (!(scale > 0)) scale = autoUiScale(static_cast<int>(screenW), static_cast<int>(screenH));
+    for (float glyph = std::round(16 * scale); glyph >= 8; glyph -= 1) {
+        PlacesPanel q;
+        q.count = count;
+        q.glyph = glyph;
+        q.rowHeight = q.glyph + 6;
+        q.columns = static_cast<size_t>(std::clamp((screenW - 48) / q.glyph, 20.0f, 64.0f));
+        q.w = static_cast<float>(q.columns) * q.glyph + 16;
+        q.x = (screenW - q.w) / 2;
+        q.y = 12;
+        q.rowsTop = q.y + 8 + 2 * q.rowHeight;  // a title row and the row that explains T
+        q.kindTop = q.rowsTop + static_cast<float>(count) * q.rowHeight + q.rowHeight / 2;
+        q.h = q.kindTop + q.rowHeight + 8 - q.y;
+        p = q;
+        if (q.y + q.h <= screenH - 12) break;
+    }
     return p;
 }
 

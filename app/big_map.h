@@ -36,8 +36,8 @@ struct MapPlace {
 
 // The whole city, as large as the window allows, below a line of title and above a line of hints. The margins are
 // small on purpose: the map is the point of the screen.
-inline MapView bigMapView(int width, int height, const WorldBox& box) {
-    const float top = 36, bottom = 36, side = 10;
+inline MapView bigMapView(int width, int height, const WorldBox& box, float scale = 1) {
+    const float top = std::round(36 * scale), bottom = std::round(36 * scale), side = std::round(10 * scale);
     return fitMap(side, top, std::max(1.0f, static_cast<float>(width) - 2 * side), std::max(1.0f, static_cast<float>(height) - top - bottom),
                   box.west, box.north, box.spanEast, box.spanNorth);
 }
@@ -52,11 +52,11 @@ struct BigMapLayout {
     int legendChars() const { return static_cast<int>((legendW - 16) / legendGlyph); }
     int legendRows() const { return std::max(1, static_cast<int>((legendH - 8) / legendGap)); }
 };
-inline BigMapLayout bigMapLayout(int width, int height, size_t longestName) {
+inline BigMapLayout bigMapLayout(int width, int height, size_t longestName, float scale = 1) {
     BigMapLayout l;
-    const float W = static_cast<float>(width), H = static_cast<float>(height), side = 10, top = 36, bottom = 36;
-    l.legendGlyph = W >= 1100 ? 12.0f : 8.0f;
-    l.legendGap = l.legendGlyph + 6;
+    const float W = static_cast<float>(width), H = static_cast<float>(height), side = std::round(10 * scale), top = std::round(36 * scale), bottom = std::round(36 * scale);
+    l.legendGlyph = std::max(8.0f, std::round((W >= 1100 ? 12.0f : 8.0f) * scale));
+    l.legendGap = l.legendGlyph + std::round(6 * scale);
     const float want = (static_cast<float>(longestName) + 4) * l.legendGlyph + 16;
     l.legend = W >= 640;
     if (l.legend) {

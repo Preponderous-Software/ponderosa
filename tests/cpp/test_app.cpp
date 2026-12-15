@@ -24,6 +24,7 @@
 #include "streaming.h"
 #include "tile.h"
 #include "tile_reader.h"
+#include "ui_scale.h"
 #include "walker.h"
 
 static int failures = 0;
@@ -975,8 +976,97 @@ static void testGamepad() {
     }
 }
 
+
+// The text size follows the window and the panels keep clear of each other and inside it, from a small window to 4K.
+static void testUiScale() {
+    CHECK(ponderosa::autoUiScale(1280, 720) == 1.0f && ponderosa::autoUiScale(640, 360) == ponderosa::kMinUiScale && ponderosa::autoUiScale(3840, 2160) == ponderosa::kMaxUiScale);
+    CHECK(ponderosa::autoUiScale(1920, 1080) == 1.5f && ponderosa::autoUiScale(400, 2000) == ponderosa::kMinUiScale);  // a tall, thin window follows its width
+    CHECK(ponderosa::uiScaleFor(0, 3840, 2160) == 2.0f && ponderosa::uiScaleFor(1.25f, 1280, 720) == 1.25f && ponderosa::uiScaleFor(9, 3840, 2160) == 2.0f && ponderosa::uiScaleFor(0.1f, 1280, 720) == ponderosa::kMinUiScale);
+    CHECK(ponderosa::uiScaleFor(2, 800, 600) == 1.25f && ponderosa::uiScaleFor(2, 640, 360) < 1 && ponderosa::uiScaleFor(2, 320, 480) == 0.5f);  // too large for the window: held to what fits
+    CHECK(ponderosa::uiMetrics(0.75f).glyph == 12 && ponderosa::uiMetrics(1).glyph == 16 && ponderosa::uiMetrics(2).glyph == 32 && ponderosa::uiMetrics(2).lineGap == 44);
+    // The saved setting: 0 follows the window, anything else is held to the range, and it is written back.
+    CHECK(ponderosa::parseSettings("").uiScale == 0 && ponderosa::parseSettings("ui_scale 1.5\n").uiScale == 1.5f && ponderosa::parseSettings("ui_scale 9\n").uiScale == 2.0f);
+    CHECK(ponderosa::parseSettings("ui_scale 0.2\n").uiScale == ponderosa::kMinUiScale && ponderosa::parseSettings("ui_scale -1\n").uiScale == 0);
+    ponderosa::Settings saved;
+    saved.uiScale = 1.25f;
+    CHECK(ponderosa::parseSettings(ponderosa::formatSettings(saved)).uiScale == 1.25f);
+
+    CHECK(ponderosa::fitText("abcdef", 6) == "abcdef" && ponderosa::fitText("abcdefg", 6) == "abcde~" && ponderosa::fitText("abc", 1) == "a");
+    const std::string wrapped = ponderosa::wrapText("Continuing where you left off. R goes to the usual start", 20);
+    CHECK(ponderosa::longestLine(wrapped) <= 20 && ponderosa::lineCount(wrapped) == 3 && ponderosa::wrapText("short", 20) == "short");
+    CHECK(ponderosa::longestLine(ponderosa::wrapText("aaaaaaaaaaaa", 5)) == 5);
+
+    const int sizes[][2] = {{640, 360}, {800, 600}, {1024, 768}, {1280, 720}, {1920, 1080}, {3840, 2160}, {320, 480}};
+    const char* pages[] = {ponderosa::kHelpText};
+    for (const auto& size : sizes) {
+        const float W = static_cast<float>(size[0]), H = static_cast<float>(size[1]);
+        for (const float setting : {0.0f, 0.75f, 1.0f, 2.0f}) {
+            const float scale = ponderosa::uiScaleFor(setting, size[0], size[1]);
+            for (const char* page : pages) {
+                for (const bool help : {false, true}) {
+                    ponderosa::HudWants want;
+                    want.status = want.walk = want.minimap = true;
+                    want.help = help;
+                    want.statusRows = 7;
+                    want.note = "Guided walk: 13 landmarks, T skips to the next, Shift+T stops";
+                    want.problem = "Tile 12 9 could not be read\nIt is damaged or missing";
+                    want.helpCols = ponderosa::longestLine(page);
+                    want.helpRows = ponderosa::lineCount(page);
+                    want.walkChars = 50;  // "Next: Museum of Contemporary Art, 290 m behind you"
+                    want.hintChars = 41;
+                    const ponderosa::HudLayout l = ponderosa::hudLayout(size[0], size[1], scale, want);
+                    const ponderosa::Rect* panels[] = {&l.status, &l.walk, &l.help, &l.minimap, &l.hint, &l.note, &l.problem};
+                    for (const ponderosa::Rect* r : panels) {
+                        if (r->empty()) continue;
+                        CHECK(r->x >= 0 && r->y >= 0 && r->right() <= W && r->bottom() <= H);  // inside the window
+                    }
+                    for (size_t i = 0; i < 7; ++i)
+                        for (size_t j = i + 1; j < 7; ++j) CHECK(!ponderosa::overlaps(*panels[i], *panels[j]));
+                    if (!help) {  // nothing gives way when nothing is in the way (no message or report to make room for)
+                        ponderosa::HudWants quiet = want;
+                        quiet.note.clear();
+                        quiet.problem.clear();
+                        const ponderosa::HudLayout q = ponderosa::hudLayout(size[0], size[1], scale, quiet);
+                        CHECK(!q.status.empty() && !q.walk.empty() && !q.minimap.empty());
+                    }
+                    CHECK(help == !l.help.empty());  // the help is always there when it is asked for, whole
+                    CHECK(!help == !l.minimap.empty());  // and the minimap gives its corner up to it
+                    if (!help && setting == 0) CHECK(!l.hint.empty());  // at the window's own size there is room for it, unless the help fills the window
+                    CHECK(l.note.bottom() <= H && !l.note.empty() && !l.problem.empty());
+                    if (help) CHECK(l.help.w >= static_cast<float>(want.helpCols) * l.helpMetrics.glyph);
+                    // The size is the window's: larger on a larger window, and no larger than asked for.
+                    CHECK(l.m.glyph == ponderosa::uiMetrics(scale).glyph && l.helpMetrics.scale <= scale);
+                }
+            }
+        }
+    }
+    // Whole 4K text is larger than the same window at 720p, and a 640x360 window gets the smallest.
+    ponderosa::HudWants want;
+    want.status = true;
+    CHECK(ponderosa::hudLayout(3840, 2160, ponderosa::autoUiScale(3840, 2160), want).status.w > 2 * ponderosa::hudLayout(1280, 720, 1.0f, want).status.w - 20);
+    CHECK(ponderosa::hudLayout(640, 360, ponderosa::autoUiScale(640, 360), want).m.glyph == 12);
+    // In a window too narrow for the status panel beside the help, the status gives way: the help is the one that was asked for.
+    ponderosa::HudWants both;
+    both.status = both.help = true;
+    both.helpCols = 33;
+    both.helpRows = 20;
+    CHECK(ponderosa::hudLayout(640, 360, 0.75f, both).status.empty() && !ponderosa::hudLayout(640, 360, 0.75f, both).help.empty());
+    CHECK(!ponderosa::hudLayout(1920, 1080, 1.5f, both).status.empty());
+    // The large map's margins and list follow the text scale and stay inside the window.
+    for (const auto& size : {std::pair<int, int>{640, 360}, {800, 600}, {1280, 720}, {1920, 1080}, {3840, 2160}}) {
+        const float sc = ponderosa::uiScaleFor(0, size.first, size.second);
+        const ponderosa::BigMapLayout bl = ponderosa::bigMapLayout(size.first, size.second, 32, sc);
+        CHECK(bl.x >= 0 && bl.x + bl.w <= static_cast<float>(size.first) && bl.y + bl.h <= static_cast<float>(size.second));
+        if (bl.legend) CHECK(bl.legendX + bl.legendW <= static_cast<float>(size.first) && bl.legendX >= bl.x + bl.w);
+        const ponderosa::PlacesPanel pp = ponderosa::placesPanel(static_cast<float>(size.first), static_cast<float>(size.second), 13);
+        CHECK(pp.x >= 0 && pp.x + pp.w <= static_cast<float>(size.first) && pp.y + pp.h <= static_cast<float>(size.second));
+    }
+    CHECK(ponderosa::minimapSize(3840, 2160, 2) == 440 && ponderosa::minimapSize(640, 360, 0.75f) == 90);
+}
+
 int main() {
     testGamepad();
+    testUiScale();
     testScript();
     testBigMap();
     testBigMapCamera();
