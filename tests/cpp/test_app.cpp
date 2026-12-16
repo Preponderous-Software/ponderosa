@@ -444,6 +444,7 @@ static void testWalking() {
             const ponderosa::Settings kept = ponderosa::parseSettings(ponderosa::formatSettings(chosen));
             CHECK(kept.hasSpot && std::fabs(kept.spotEast + 1234.5f) < 0.06f && std::fabs(kept.spotNorth - 987.6f) < 0.06f);
             CHECK(kept.spotYaw == 271.5f && kept.spotPitch == -12.5f && kept.spotFlying && kept.spotAltitude == 85 && kept.fov == 95);
+            CHECK(std::fabs(ponderosa::parseSettings("last_east 1\nlast_north 2\nlast_yaw -89.7\n").spotYaw - 270.3f) < 0.01f);  // an old file's negative bearing
             CHECK(!ponderosa::parseSettings("last_east 5\n").hasSpot && !ponderosa::parseSettings("last_east 5\nlast_north x\n").hasSpot);
             CHECK(ponderosa::parseSettings("last_east 1e30\nlast_north -1e30\nlast_pitch 400\n").spotEast == ponderosa::kMaxSpotOffset);
             CHECK(ponderosa::parseSettings("last_east 1\nlast_north 2\nlast_pitch 400\n").spotPitch == 89.0f);
@@ -775,6 +776,12 @@ void testPlacesWalk() {
     CHECK(ponderosa::nextText("Library Park", 237, 330) == "Next: Library Park, 240 m ahead-left");
     CHECK(ponderosa::nextText("Library Park", 1520, 0) == "Next: Library Park, 1.5 km ahead");
     CHECK(ponderosa::nextText("X", 4, 0) == "Next: X, 0 m ahead");
+
+    // One way of facing reads as one bearing: 270, never -90 (the status line showed 270.3 and -89.7 for the same view).
+    CHECK(ponderosa::wrapDegrees(-90) == 270 && ponderosa::wrapDegrees(270) == 270 && ponderosa::wrapDegrees(450) == 90);
+    CHECK(ponderosa::wrapDegrees(0) == 0 && ponderosa::wrapDegrees(360) == 0 && ponderosa::wrapDegrees(-360) == 0);
+    CHECK(std::fabs(ponderosa::wrapDegrees(-89.7f) - 270.3f) < 0.01f);
+    CHECK(ponderosa::wrapDegrees(-1e-9f) < 360.0f && ponderosa::wrapDegrees(-1e-9f) >= 0);
 
     // Start, arrive, skip, stop.
     ponderosa::GuidedWalk walk;

@@ -248,6 +248,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await page.keyboard.press('KeyR');
       await page.waitForFunction(([x, z]) => { const s = window.ponderosa.status(); return Math.hypot(s.x - x, s.z - z) < 3; }, [first.x, first.z], { timeout: 30000 });
       const home = await status();
+      check(home.yaw >= 0 && home.yaw < 360 && Math.abs(home.yaw - first.yaw) < 1, `the facing reads the same after R (${first.yaw} then ${home.yaw}, never negative)`);
       check(Math.hypot(home.x - first.x, home.z - first.z) < 3 && Math.abs(((home.yaw - first.yaw + 540) % 360 + 360) % 360 - 180) < 3, `R returns to the start, facing the same way (start ${first.x} ${first.z} facing ${first.yaw}; now ${home.x} ${home.z} facing ${home.yaw}, ${home.flying ? 'flying' : 'walking'} ${home.height} m up, ${home.tiles} tiles)`);
     } else {
       const cdp = await context.newCDPSession(page);

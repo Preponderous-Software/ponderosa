@@ -366,7 +366,7 @@ int main(int argc, char** argv) {
     ponderosa::Walker walker;
     walker.x = static_cast<float>(beginEast - origin.ix * static_cast<double>(manifest.tileSize));
     walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - beginNorth);
-    walker.yawDeg = a.yaw;
+    walker.yawDeg = ponderosa::wrapDegrees(a.yaw);
     walker.pitchDeg = a.pitch;
     ponderosa::Overview overview;
     bool ok = true;
@@ -522,7 +522,7 @@ int main(int argc, char** argv) {
         walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - north);
         settle(walker.x, walker.z);
         for (float r = 0; r < 60 && stream.solids().inside(walker.x, walker.z); r += 1.0f) walker.x += 1.0f;
-        walker.yawDeg = yaw;
+        walker.yawDeg = ponderosa::wrapDegrees(yaw);
         walker.pitchDeg = pitch;
         walker.eyeY = stream.groundAt(walker.x, walker.z) + ponderosa::kEyeHeight;
         walker.hop = walker.hopSpeed = 0;
@@ -1143,7 +1143,7 @@ int main(int argc, char** argv) {
         walker.z = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - north);
         settle(walker.x, walker.z);
         if (!flying) for (float r = 0; r < 60 && stream.solids().inside(walker.x, walker.z); r += 1.0f) walker.x += 1.0f;
-        walker.yawDeg = yaw;
+        walker.yawDeg = ponderosa::wrapDegrees(yaw);
         walker.eyeY = stream.groundAt(walker.x, walker.z) + height;
         walker.hop = walker.hopSpeed = 0;
         return true;
@@ -1593,7 +1593,7 @@ int main(int argc, char** argv) {
                     undoStart.close();
                     walker.x = beforeStart.x;
                     walker.z = beforeStart.z;
-                    walker.yawDeg = beforeStart.yaw;
+                    walker.yawDeg = ponderosa::wrapDegrees(beforeStart.yaw);
                     walker.pitchDeg = beforeStart.pitch;
                     walker.eyeY = beforeStart.eyeY;
                     walker.hop = walker.hopSpeed = 0;
@@ -1606,7 +1606,7 @@ int main(int argc, char** argv) {
                     walker.x = startX;
                     walker.z = startZ;
                     settle(walker.x, walker.z);  // the start may be far from here
-                    walker.yawDeg = startYaw;
+                    walker.yawDeg = ponderosa::wrapDegrees(startYaw);
                     walker.pitchDeg = startPitch;
                     flying = false;
                     walker.hop = walker.hopSpeed = 0;

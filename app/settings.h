@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "ponderosa.h"
 #include "ui_scale.h"
 
 namespace ponderosa {
@@ -122,7 +123,7 @@ inline Settings parseSettings(const std::string& text) {
             m.b.number = n;
             if (part == "east") { m.b.east = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); m.east = true; }
             else if (part == "north") { m.b.north = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); m.north = true; }
-            else if (part == "yaw") m.b.yaw = std::fmod(value, 360.0f);
+            else if (part == "yaw") m.b.yaw = ponderosa::wrapDegrees(value);
             continue;
         }
         if (name == "fly_speed") s.flySpeed = std::clamp(value, kMinFlySpeed, kMaxFlySpeed);
@@ -134,7 +135,7 @@ inline Settings parseSettings(const std::string& text) {
         else if (name == "invert_look") s.invertLook = value != 0;
         else if (name == "minimap") s.minimap = value != 0;
         else if (name == "ui_scale") s.uiScale = value <= 0 ? 0.0f : std::clamp(value, kMinUiScale, kMaxUiScale);
-        else if (name == "last_yaw") s.spotYaw = std::fmod(value, 360.0f);
+        else if (name == "last_yaw") s.spotYaw = ponderosa::wrapDegrees(value);
         else if (name == "last_pitch") s.spotPitch = std::clamp(value, -89.0f, 89.0f);
         else if (name == "last_flying") s.spotFlying = value != 0;
         else if (name == "last_altitude") s.spotAltitude = std::clamp(value, 1.0f, 400.0f);
