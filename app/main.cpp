@@ -76,6 +76,9 @@ constexpr const char* kUsage =
     "  --bench-unpaced    with --bench-walk, load a tile every frame it can (the old behaviour), to compare with the paced default\n"
     "  --sync-tiles       read tiles on the frame thread, as before (to compare with --bench-walk)\n"
     "  --upload-budget MS milliseconds of tile upload a frame may spend (default 2; 0 uploads a whole tile at once)\n"
+    "  --terrain-bands N  upload a tile's ground in up to N pieces, one a step (default 6; a long view uses fewer, so that the tiles\n"
+    "                     fit in the engine's 256 meshes; 1 uploads it whole)\n"
+    "  --mesh-chunk T     upload big building meshes in pieces of T triangles (default 8000; 0 uploads each whole)\n"
     "  --cascades N       shadow cascades, 0 to 4 (default 4; 0 turns shadows off, for timing the rest)\n"
     "  --minimap          draw the corner minimap in a screenshot\n"
     "  --places           draw the Places panel (G) in a screenshot\n"
@@ -96,6 +99,7 @@ struct Args {
     std::string tiles, screenshot, script, settings;  // tiles: empty means the tiles folder beside the program
     bool fly = false;
     float altitude = 60;  // metres above the ground when --fly starts
+    int terrainBands = 6, meshChunk = 8000;  // how finely a tile's upload is cut into steps
     double uploadBudget = 2;  // ms of a tile's upload one frame may spend; a tile arrives over several frames
     float time = 0.45f, yaw = 40, pitch = 0, radius = 700, walkAhead = 0, east = 0, north = 0, passEast = 0, passNorth = 0;
     int width = 1280, height = 720, bench = 0, startPick = 0, cascades = 4;
@@ -161,6 +165,8 @@ bool parse(int argc, char** argv, Args& a) {
         else if (k == "--width") a.width = static_cast<int>(number(k, val()));
         else if (k == "--height") a.height = static_cast<int>(number(k, val()));
         else if (k == "--upload-budget") a.uploadBudget = std::max(0.0, number(k, val()));
+        else if (k == "--terrain-bands") a.terrainBands = std::max(1, static_cast<int>(number(k, val())));
+        else if (k == "--mesh-chunk") a.meshChunk = std::max(0, static_cast<int>(number(k, val())));
         else if (k == "--cascades") a.cascades = std::clamp(static_cast<int>(number(k, val())), 0, 4);
         else if (k == "--bench-walk") a.benchWalk = true;
         else if (k == "--bench-unpaced") a.benchUnpaced = true;
@@ -341,6 +347,8 @@ int main(int argc, char** argv) {
     config.loadRadius = a.radius;
     config.unloadRadius = a.radius + 200;
     config.uploadBudgetMs = a.uploadBudget;
+    config.terrainBands = a.terrainBands;
+    config.meshChunkTriangles = a.meshChunk;
     // A window keeps going without a tile it cannot read: the area stays empty and this is shown on screen, for good.
     // A render has nothing to show for it, so it stops.
     std::string problem;
@@ -1026,11 +1034,11 @@ int main(int argc, char** argv) {
         StrataFrameStats st{};
         strata_get_frame_stats(engine, &st);
         std::printf("at %.1f, %.1f (tile %d %d); %d tiles held, %d meshes, peak %d of %d; %d loads, %d unloads, read %.1f ms, upload "
-                    "%.1f ms each, worst %.1f ms; %d draw calls\n",
+                    "%.1f ms each, worst %.1f ms; %d draw calls; ground in %d pieces\n",
                     static_cast<double>(walker.x), static_cast<double>(walker.z), stream.keyAt(walker.x, walker.z).ix,
                     stream.keyAt(walker.x, walker.z).iy, stream.tileCount(), stream.meshes(), stream.peakMeshes(),
                     STRATA_MAX_MESHES, stream.loads(), stream.unloads(), stream.readMs() / std::max(1, stream.loads()),
-                    stream.uploadMs() / std::max(1, stream.loads()), stream.worstLoadMs(), st.draw_calls);
+                    stream.uploadMs() / std::max(1, stream.loads()), stream.worstLoadMs(), st.draw_calls, stream.bandsInView());
         strata_destroy(engine);
         return ok ? 0 : 1;
     }
