@@ -116,6 +116,14 @@ add_test(NAME cli_no_map_in_tiles_folder COMMAND $<TARGET_FILE:ponderosa> --head
 set_tests_properties(cli_bad_number PROPERTIES PASS_REGULAR_EXPRESSION "--east takes a number, not \"abc\"")
 set_tests_properties(cli_no_map_in_tiles_folder PROPERTIES PASS_REGULAR_EXPRESSION "There is no map in .*no-such-tiles \\(from --tiles\\)")
 
+# A window that cannot get its graphics says why and what to try (on Windows the same words go into a message box, which a
+# test cannot answer, so this runs where there is no such box).
+if(NOT WIN32)
+  add_test(NAME cli_no_graphics COMMAND $<TARGET_FILE:ponderosa> --tiles ${CMAKE_CURRENT_SOURCE_DIR}/build/tiles)
+  set_tests_properties(cli_no_graphics PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=no-such-driver"
+    PASS_REGULAR_EXPRESSION "The graphics could not be started.*needs a graphics card with OpenGL 4.5")
+endif()
+
 # A tile or the overview that cannot be read (needs build/tiles): a copy is damaged, then the viewer is run on it.
 foreach(damage overview tile missing)
   add_test(NAME damaged_${damage}

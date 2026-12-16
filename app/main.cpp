@@ -311,7 +311,13 @@ int main(int argc, char** argv) {
     desc.flags = a.headless || scripted ? 0u : static_cast<uint32_t>(STRATA_FLAG_VSYNC);
     desc.title = "ponderosa";
     StrataEngine* engine = nullptr;
-    if (!check(strata_create(&desc, &engine), "cannot start the renderer")) return 1;
+    const StrataStatus created = strata_create(&desc, &engine);
+    if (created != STRATA_OK) {
+        // A PC with no OpenGL 4.5 (an old card or driver, a remote desktop) would otherwise close the window of a double-clicked program without a word.
+        fatal(std::string("The graphics could not be started: ") + strata_status_string(created) + " (" + strata_last_error() +
+              "). Ponderosa needs a graphics card with OpenGL 4.5; updating its driver often helps.", !a.headless && !scripted);
+        return 1;
+    }
     std::printf("Strata %s on %s\n", strata_version_string(), strata_gpu_description(engine));
 
     // The start every run can come back to with R, and where this one begins: the saved spot, if there is one, no
