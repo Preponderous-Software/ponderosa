@@ -189,7 +189,7 @@ EMSCRIPTEN_KEEPALIVE int pon_start(const char* manifestText, float radius) {
     game->startZ = static_cast<float>((game->origin.iy + 1) * static_cast<double>(m.tileSize) - north);
     game->walker.x = game->startX;
     game->walker.z = game->startZ;
-    game->walker.yawDeg = game->startYaw;
+    game->walker.yawDeg = ponderosa::wrapDegrees(game->startYaw);
     game->radius = radius;
     makeStream(strata_kit::host().engine, radius);
     return 1;
@@ -258,7 +258,7 @@ EMSCRIPTEN_KEEPALIVE const char* pon_go_to_street(int k) {
     game->settleHeight = game->flying ? w.eyeY - game->stream->groundAt(w.x, w.z) : ponderosa::kEyeHeight;
     w.x = static_cast<float>(p.east - game->origin.ix * static_cast<double>(game->manifest.tileSize));
     w.z = static_cast<float>((game->origin.iy + 1) * static_cast<double>(game->manifest.tileSize) - p.north);
-    w.yawDeg = p.yawDeg;
+    w.yawDeg = ponderosa::wrapDegrees(p.yawDeg);
     w.hop = w.hopSpeed = 0;
     game->settling = true;
     game->message = "On " + p.name;
@@ -412,7 +412,7 @@ EMSCRIPTEN_KEEPALIVE int pon_travel(double east, double north, float yaw, float 
     ponderosa::Walker& w = game->walker;
     w.x = static_cast<float>(east - game->origin.ix * size);
     w.z = static_cast<float>((game->origin.iy + 1) * size - north);
-    w.yawDeg = std::fmod(std::fmod(yaw, 360.0f) + 360.0f, 360.0f);
+    w.yawDeg = ponderosa::wrapDegrees(yaw);
     w.pitchDeg = std::clamp(pitch, -85.0f, 85.0f);
     w.hop = w.hopSpeed = 0;
     game->flying = flying != 0;
@@ -430,7 +430,7 @@ EMSCRIPTEN_KEEPALIVE void pon_go_to_start() {
     ponderosa::Walker& w = game->walker;
     w.x = game->startX;
     w.z = game->startZ;
-    w.yawDeg = game->startYaw;
+    w.yawDeg = ponderosa::wrapDegrees(game->startYaw);
     w.pitchDeg = 0;
     w.hop = w.hopSpeed = 0;
     game->flying = false;
