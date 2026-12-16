@@ -199,7 +199,10 @@ status panel hide while the help is open, and a message wraps instead of running
 `--pass-east` and `--pass-north` move straight through everything and fail if no tile unloaded. `--bench N` turns once
 round over N frames and prints the mean, median, 95th percentile and worst frame time with the draw calls and tile
 loads; `--bench-walk` walks ahead meanwhile, and `--upload-budget MS` sets how many milliseconds of a tile's upload one
-frame may spend (2 by default; 0 uploads a whole tile at once). `ponderosa --help` lists every option.
+frame may spend (2 by default; 0 uploads a whole tile at once). So that no single step is long, a tile's ground goes up
+in up to `--terrain-bands N` pieces (6 by default; a longer view, which holds more tiles, cuts them in fewer, so that all fit in the
+engine's 256 meshes: 6 up to a view of 800 m, 3 at 1200 m, 1 at 1500 m) and a building mesh of more than `--mesh-chunk T` triangles (8000 by default; 0 for
+none) in pieces, one piece a step. `ponderosa --help` lists every option.
 
 Scripted input: `ponderosa --script FILE` plays key presses and clicks into the real event loop with no window, checks
 `expect` lines and prints the final state as JSON, so the start screen, street search, bookmarks, the large map, Places,
