@@ -1,6 +1,6 @@
 [project]
 name = "ponderosa"
-version = "0.3.0"
+version = "0.4.0"
 description = "Open map and elevation data as streamed 3D tiles, rendered with Strata"
 requires-python = ">=3.12,<3.13"
 dependencies = ["streetkit @ git+https://github.com/Preponderous-Software/streetkit@647efb1ba14a1c26388b7673cc3c60a1ae345f08"]
