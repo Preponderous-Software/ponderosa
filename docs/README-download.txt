@@ -36,6 +36,9 @@ Controls
   R                back to the start; R again straight away goes back to where you were
   P                save a screenshot
   B                save this spot as a bookmark (it is listed on the start screen)
+  /                find a street by name, without going back to the start screen
+  K                bookmarks: save this spot, or go back to one, delete one, or undo
+  N                bring the start screen back (its first row, Continue, keeps you where you stand)
   M                show or hide the corner map; Shift+M opens it large, and a click on it goes there
   G                list the landmarks: a number key, a click or Enter goes to one
   T                guided walk through the landmarks; T again skips one, Shift+T stops
@@ -43,6 +46,13 @@ Controls
   Backspace        put every setting back to its default; press it again straight away to undo
   H                show or hide the controls
   Esc              free the mouse (click to take it back); Esc again quits
+
+A game controller works too (anything Windows and SDL3 know as a gamepad): the left stick walks, the right stick looks,
+a trigger runs, A jumps, Y flies and lands, the bumpers climb and descend, the d-pad's up and down change the speed, X lists
+the landmarks, Start shows the controls and Back opens the large map. In a list, the d-pad and A choose and B backs out.
+
+The text and panels follow the size of the window. To pick a size yourself, put the line ui_scale 1.5 in the settings file
+(0.75 to 2; 0, the default, follows the window).
 
 It needs a graphics card with OpenGL 4.5, which most PCs from the last decade have. A longer view costs frames: if
 it stutters, press - a few times.
