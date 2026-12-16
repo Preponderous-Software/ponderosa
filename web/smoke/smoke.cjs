@@ -238,6 +238,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await page.keyboard.press('KeyF');
       await page.keyboard.down('KeyE');
       await sleep(2500);
+      // A slow machine draws few frames, and each moves only so far: hold on until it has climbed, up to 20 s more.
+      await page.waitForFunction(() => window.ponderosa.status().height > 5, null, { timeout: 20000 }).catch(() => {});
       await page.keyboard.up('KeyE');
       const up = await status();
       check(up.flying === 1 && up.height > 5, `F flies and E climbs (${up.height} m up)`);
@@ -290,6 +292,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await sleep(800);
       const still = await status();
       check(Math.hypot(still.x - stopped.x, still.z - stopped.z) < 0.2, 'letting go of the stick stops');
+      // The kit's "drawing slowly" bar must cover neither the Jump button nor the panel's Close button: the element hit at the middle of each is that button.
+      const hitIs = (sel) => page.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); const t = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return !!t && t.closest(s) !== null; }, sel);
+      await page.evaluate(() => window.StrataLoader.slow());
+      check(await page.locator('.sk-slow').count() === 1, 'the slow bar can be shown');
+      check(await hitIs('#jumpBtn'), 'the slow bar does not cover the Jump button');
+      await page.locator('#panelBtn').tap();
+      await page.locator('#panelClose').waitFor({ state: 'visible' });
+      await page.locator('#panelClose').scrollIntoViewIfNeeded();
+      check(await hitIs('#panelClose'), "the slow bar does not cover the panel's Close button");
+      await page.locator('#panelClose').tap();
+      await page.evaluate(() => document.querySelector('.sk-slow').remove());
       // Jump.
       const leap = await middle('#jumpBtn');
       await touch('touchStart', [{ x: leap.x, y: leap.y, id: 5 }]);
@@ -398,6 +411,131 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check((await page.textContent('#note')) === 'Guided walk stopped', 'and says so');
       if (!phone) await page.keyboard.press('Escape');
       await page.focus('#view');
+    }
+
+    // The map: the corner minimap (M hides and shows it), the large map (Shift+M, or a tap on the minimap), zooming it,
+    // and going to a spot or a landmark from it. Pictures of the map canvas come off the canvas itself.
+    {
+      const mapState = () => page.evaluate(() => window.ponderosa.map());
+      const flat = (url64) => colours(Buffer.from(url64.split(',')[1], 'base64'));
+      const mapShot = async (name) => {
+        const url64 = await page.evaluate(() => document.getElementById('map').toDataURL('image/png'));
+        const file = path.join(outDir, name + '.png');
+        fs.writeFileSync(file, Buffer.from(url64.split(',')[1], 'base64'));
+        return file;
+      };
+      const tapMap = async (sel) => { if (phone) await page.locator(sel).tap(); else await page.locator(sel).click(); await sleep(400); };
+      await page.waitForFunction(() => window.ponderosa.map().roads > 0 || !document.body.classList.contains('map-on'), null, { timeout: 30000 });
+      let m = await mapState();
+      check(m.shown && await page.locator('#map').isVisible(), 'the minimap is in its corner');
+      await sleep(400);
+      check(colours(await mapShot('map-mini')) > 8, 'and shows land and roads, not a blank square');
+      const mini = await page.locator('#map').boundingBox(), view = page.viewportSize();
+      check(mini.x >= 0 && mini.y >= 0 && mini.x + mini.width <= view.width && mini.y + mini.height <= view.height, `it fits the ${view.width}x${view.height} screen (${mini.width.toFixed(0)} px square)`);
+      for (const sel of ['#flyBtn', '#panelBtn', '#mapBtn']) {
+        const b = await page.locator(sel).boundingBox();
+        check(b.x + b.width <= mini.x || b.x >= mini.x + mini.width || b.y + b.height <= mini.y || b.y >= mini.y + mini.height, `and does not cover ${sel}`);
+      }
+      if (phone) { for (const sel of ['#stick', '#jumpBtn']) { const b = await page.locator(sel).boundingBox(); check(!b || b.x + b.width <= mini.x || b.x >= mini.x + mini.width || b.y + b.height <= mini.y || b.y >= mini.y + mini.height, `and does not cover ${sel}`); } }
+      // M hides and shows it (a phone has the Map button).
+      if (phone) await tapMap('#mapBtn'); else { await page.keyboard.press('KeyM'); await sleep(200); }
+      check(await page.locator('#map').isHidden(), 'M (or the Map button) hides the minimap');
+      if (phone) await tapMap('#mapBtn'); else { await page.keyboard.press('KeyM'); await sleep(200); }
+      check(await page.locator('#map').isVisible(), 'and brings it back');
+      // Large: the whole area, zoomed and moved, with a tap going there.
+      const fromHere = await status();
+      if (phone) await tapMap('#map'); else { await page.keyboard.press('Shift+KeyM'); await sleep(400); }
+      m = await mapState();
+      check(m.big && await page.evaluate(() => document.body.classList.contains('map-open')), 'Shift+M (or a tap on the minimap) opens the large map');
+      check(await page.locator('#map').evaluate((c) => c.getBoundingClientRect().width >= innerWidth - 1), 'it takes the whole screen');
+      check(colours(await mapShot('map-big')) > 8, 'and draws the area');
+      const whole = (await mapState()).cam;
+      const centre = {x: view.width / 2, y: view.height / 2};
+      if (phone) { await page.locator('#mapIn').tap(); await sleep(200); await page.locator('#mapIn').tap(); await sleep(300); }
+      else { await page.mouse.move(centre.x, centre.y); await page.mouse.wheel(0, -500); await sleep(300); }
+      const closer = (await mapState()).cam;
+      check(closer && (!whole || closer.mpp < (whole.mpp || Infinity)) && closer.fitted === false, `zooming in shows less ground to a pixel (${whole && whole.mpp.toFixed(1)} to ${closer && closer.mpp.toFixed(1)} m)`);
+      check(colours(await mapShot('map-zoom')) > 8, 'the zoomed map is not blank');
+      await tapMap('#mapWhole');
+      check((await mapState()).cam === null || (await mapState()).cam.fitted !== false, 'All fits the whole area again');
+      // While it is open the keys belong to it: W does not walk behind it.
+      const parked = await status();
+      if (!phone) { await page.keyboard.down('KeyW'); await sleep(500); await page.keyboard.up('KeyW'); }
+      const still = await status();
+      check(Math.hypot(still.x - parked.x, still.z - parked.z) < 0.3, 'nothing walks behind the open map');
+      // A tap on a landmark's pin goes to that landmark; a tap on bare ground goes there. The map is zoomed in and centred first
+      // (a test hook), so the tap lands to the metre.
+      const pins = await page.evaluate(() => window.ponderosa.mapPlaces());
+      check(pins.length >= 3 && pins.every((p) => Number.isFinite(p.east) && Number.isFinite(p.north)), `the landmarks have places on the map (${pins.length})`);
+      // At the whole-city view most pins still show their number, or the legend would point at nothing.
+      const numbered = await page.evaluate(() => window.ponderosa.mapNumbered());
+      check(numbered.length * 2 >= pins.length, `the whole-city view numbers ${numbered.length} of ${pins.length} pins`);
+      check(await page.evaluate(() => { const b = document.getElementById('mapBtn'); return b.scrollWidth <= b.clientWidth; }), '"Close map" fits its button');
+      // The legend (where there is room) lists the same landmarks, and two pins on top of each other can each be picked.
+      if (view.width >= 700 && view.height >= 480) {
+        check(await page.locator('#mapLegend').isVisible() && (await page.locator('#mapLegend li').count()) === pins.length, `the legend lists the ${pins.length} landmarks by number`);
+      } else check(await page.locator('#mapLegend').isHidden(), 'a narrow screen has no legend (the pins carry numbers)');
+      {
+        let best = null;
+        for (let i = 0; i < pins.length; i++) for (let j = i + 1; j < pins.length; j++) {
+          const d = Math.hypot(pins[i].east - pins[j].east, pins[i].north - pins[j].north);
+          if (!best || d < best.d) best = {i, j, d};
+        }
+        const wholeCam = (await mapState()).cam;
+        const mpp = wholeCam ? wholeCam.mpp : 1;
+        // Only meaningful when they overlap at this zoom (within the hit radius): the whole city does, the small area may not.
+        if (best.d / mpp < 14) {
+          const mid = await page.evaluate(([e, n]) => { const b = document.getElementById('map').getBoundingClientRect(), c = window.ponderosa.map().cam; return {x: b.left + b.width / 2 + (e - c.east) / c.mpp, y: b.top + b.height / 2 - (n - c.north) / c.mpp}; }, [(pins[best.i].east + pins[best.j].east) / 2, (pins[best.i].north + pins[best.j].north) / 2]);
+          const seen = new Set();
+          for (let k = 0; k < 3; k++) { if (phone) await page.touchscreen.tap(mid.x, mid.y); else await page.mouse.click(mid.x, mid.y); await sleep(450); const st = await mapState(); if (st.big && st.picked >= 0) seen.add(st.picked); }
+          check(seen.has(best.i) && seen.has(best.j), `overlapping pins ${best.i + 1} and ${best.j + 1} can each be picked by tapping the same spot again (${[...seen].map((n) => n + 1)})`);
+          await page.evaluate(() => document.getElementById('mapPickClose').click());
+        } else check(true, `the closest pins (${best.d.toFixed(0)} m) do not overlap at this zoom (skipped)`);
+      }
+      const press = async (x, y) => { if (phone) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y); await sleep(500); };
+      const closeIn = async (east, north) => {
+        // All the way in: the library and Library Park are 49 m apart, so any further out their pins still overlap and a click only picks.
+        for (let i = 0; i < 9; i++) { await page.evaluate(() => document.getElementById('mapIn').click()); await sleep(100); }
+        await page.evaluate(([e, n]) => window.ponderosa.mapPanTo(e, n), [east, north]);
+        await sleep(300);
+      };
+      // (a small area cannot be moved far from the middle, so the pin's place is worked out from the camera)
+      const at = (east, north) => page.evaluate(([e, n]) => {
+        const box = document.getElementById('map').getBoundingClientRect(), cam = window.ponderosa.map().cam;
+        return {x: box.left + box.width / 2 + (e - cam.east) / cam.mpp, y: box.top + box.height / 2 - (n - cam.north) / cam.mpp};
+      }, [east, north]);
+      await closeIn(pins[2].east, pins[2].north);
+      const pinAt = await at(pins[2].east, pins[2].north);
+      check(pinAt.x > 0 && pinAt.y > 0 && pinAt.x < view.width && pinAt.y < view.height, `the pin is on the zoomed map (${pinAt.x.toFixed(0)}, ${pinAt.y.toFixed(0)})`);
+      await press(pinAt.x, pinAt.y);
+      if (phone) {  // a finger only picks: the name and a Go button come first
+        check((await mapState()).picked === 2 && await page.locator('#mapPick').isVisible() && (await page.textContent('#mapPickName')).includes(pins[2].name), `a first tap on a pin names it and offers Go: ${await page.textContent('#mapPickName')}`);
+        check((await mapState()).big, 'and has not left the map yet');
+        await page.locator('#mapPickGo').tap();
+      }
+      await page.waitForFunction(() => /^At /.test(document.getElementById('note').textContent), null, { timeout: 10000 });
+      check(!(await mapState()).big && /^At /.test(await page.textContent('#note')), `a tap on a landmark's pin goes there and closes the map: ${await page.textContent('#note')}`);
+      await page.waitForFunction(() => window.ponderosa.status().waiting === 0, null, { timeout: 60000 });
+      const atPin = await status();
+      check(Math.hypot(atPin.east - pins[2].east, atPin.north - pins[2].north) < 60, `and the player is beside it (${Math.hypot(atPin.east - pins[2].east, atPin.north - pins[2].north).toFixed(0)} m)`);
+      // Bare ground, 150 m from the pin and off any other landmark's pin.
+      if (phone) await tapMap('#map'); else { await page.keyboard.press('Shift+KeyM'); await sleep(400); }
+      const ground = {east: atPin.east + 90, north: atPin.north - 90};
+      await closeIn(ground.east, ground.north);
+      const groundAt = await at(ground.east, ground.north);
+      await press(groundAt.x, groundAt.y);
+      const goneTo = await status();
+      check(!(await mapState()).big, 'a tap on bare ground closes the map');
+      check(Math.hypot(goneTo.east - atPin.east, goneTo.north - atPin.north) > 20, `and goes there (moved ${Math.hypot(goneTo.east - atPin.east, goneTo.north - atPin.north).toFixed(0)} m)`);
+      // Esc (or Close map) goes back without moving.
+      if (phone) await tapMap('#map'); else { await page.keyboard.press('Shift+KeyM'); await sleep(400); }
+      const beforeEsc = await status();
+      if (!phone) await page.keyboard.press('Escape'); else await tapMap('#mapBtn');
+      await sleep(300);
+      const afterEsc = await status();
+      check(!(await mapState()).big && await page.locator('#map').isVisible(), 'Esc (or Close map) goes back to the game with the minimap in its corner');
+      check(Math.hypot(afterEsc.east - beforeEsc.east, afterEsc.north - beforeEsc.north) < 30, 'and does not move the player');
+      if (!phone) await page.focus('#view');
     }
 
     // Bookmarks: save a spot (named, and with B), go back to it from elsewhere, delete and undo, and keep them in the browser.

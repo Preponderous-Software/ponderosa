@@ -24,7 +24,8 @@
   #top { position: absolute; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left));
     right: max(8px, env(safe-area-inset-right)); display: flex; gap: 8px; align-items: center; pointer-events: none; }
   #top > * { pointer-events: auto; }
-  #brand { margin-right: auto; font-weight: 800; background: var(--panel); border-radius: 10px; padding: 6px 10px; }
+  #brand { margin-right: auto; font-weight: 800; background: var(--panel); border-radius: 10px; padding: 6px 10px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #top > button { flex: none; }
   #status { position: absolute; left: max(8px, env(safe-area-inset-left)); top: calc(max(8px, env(safe-area-inset-top)) + 56px);
     font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre; background: var(--panel); border-radius: 10px;
     padding: 6px 10px; pointer-events: none; }
@@ -91,6 +92,47 @@
   #placeList .kind { margin-left: auto; color: var(--dim); font-weight: 400; font-size: 13px; }
   .walkbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
   #panelClose { width: 100%; margin-top: 12px; background: var(--btn-on); border-color: var(--accent); }
+  /* The land 3 km around the player in a corner, clear of the status box and, on a phone, of the thumbs' controls. */
+  #map { --map-size: min(180px, 30vw, calc(100dvh - 120px)); position: absolute; display: none; width: var(--map-size); height: var(--map-size);
+    right: max(8px, env(safe-area-inset-right)); top: calc(max(8px, env(safe-area-inset-top)) + 56px);
+    background: var(--panel); border: 2px solid var(--line); border-radius: 12px; touch-action: none; cursor: pointer; }
+  body.touch #map { --map-size: min(112px, 28vw, calc(100dvh - 240px)); }
+  /* A narrow screen has the status box across the top, so the map goes under it. */
+  @media (max-width: 520px) { body:not(.no-status) #map { top: calc(max(8px, env(safe-area-inset-top)) + 176px); } }
+  body.map-on #map, body.map-open #map { display: block; }
+  /* Large, it takes the screen, leaving only the way out, the zoom buttons and the credit. */
+  body.map-open #map { inset: 0; width: 100%; height: 100%; background: var(--bg); border: 0; border-radius: 0; z-index: 2; cursor: grab; }
+  body.map-open #top, body.map-open #note, body.map-open #credit, body.map-open #mapTools { z-index: 3; }
+  body.map-open #top > :not(#mapBtn) { visibility: hidden; }
+  body.map-open #status, body.map-open #hint, body.map-open #walk, body.map-open #stick, body.map-open #height, body.map-open #jumpBtn { display: none !important; }
+  body.map-open #note { top: calc(max(8px, env(safe-area-inset-top)) + 56px); }
+  #mapTools { position: absolute; display: none; flex-direction: column; gap: 8px; right: max(12px, env(safe-area-inset-right)); bottom: calc(max(12px, env(safe-area-inset-bottom)) + 28px); }
+  #mapTools button { width: 52px; height: 52px; padding: 0; font-size: 22px; touch-action: manipulation; }
+  #mapTools #mapWhole { font-size: 13px; }
+  #mapBtn { white-space: nowrap; flex: none; }
+  body.map-open #mapTools { display: flex; }
+  /* The landmarks' legend beside the large map where there is room, and the bar that names the one picked, with its Go button. */
+  #mapLegend { position: absolute; display: none; z-index: 3; margin: 0; padding: 6px; list-style: none; left: max(8px, env(safe-area-inset-left)); top: 8px;
+    width: min(260px, 32vw); max-height: calc(100% - 64px); overflow-y: auto; background: var(--panel); border-radius: 10px; font-size: 13px; }
+  #mapLegend button { display: flex; gap: 8px; width: 100%; min-height: 30px; padding: 2px 6px; border: 0; border-radius: 6px; background: transparent; text-align: left; align-items: center; }
+  #mapLegend button.on, #mapLegend button:hover { background: var(--btn-on); }
+  #mapLegend .n { min-width: 1.6em; color: var(--accent); font-weight: 800; }
+  @media (min-width: 700px) and (min-height: 480px) { body.map-open #mapLegend:not([hidden]) { display: block; } }
+  #mapPick { position: absolute; z-index: 3; left: max(12px, env(safe-area-inset-left)); bottom: calc(max(12px, env(safe-area-inset-bottom)) + 32px); display: none; align-items: center; gap: 8px;
+    max-width: calc(100% - 100px); background: var(--panel); border: 2px solid var(--accent); border-radius: 14px; padding: 6px 8px 6px 14px; }
+  body.map-open #mapPick:not([hidden]) { display: flex; }
+  #mapPickName { font-weight: 700; overflow-wrap: anywhere; }
+  #mapPick button { min-height: 44px; padding: 0 16px; flex: none; }
+  #mapPickGo { background: var(--btn-on); border-color: var(--accent); }
+  #credit { position: absolute; display: none; left: 0; right: 0; bottom: 0; padding: 4px 8px; text-align: center; font-size: 11px; color: var(--dim);
+    background: var(--panel); pointer-events: none; }
+  #credit a { color: var(--dim); pointer-events: auto; }
+  body.map-open #credit { display: block; }
+  /* The kit's "drawing slowly" bar sits at the bottom, above everything: keep it under the panel and the large map, whose
+     own buttons are down there too. (Its z-index is inline, hence !important.) */
+  .sk-slow { z-index: 1 !important; }
+  /* On a touch screen the bar would also sit on the Jump button and the stick (132 px high): lift it clear of them. */
+  body.touch ~ .sk-slow, body.touch .sk-slow { bottom: calc(max(28px, env(safe-area-inset-bottom)) + 144px) !important; }
   noscript p { position: fixed; inset: auto 16px 16px; margin: 0; padding: 14px; background: #111; color: #fff; border-radius: 12px; }
 </style>
 </head>
@@ -99,6 +141,7 @@
 <div id="top">
   <div id="brand">Ponderosa</div>
   <button id="flyBtn" aria-pressed="false" aria-label="Fly">Fly</button>
+  <button id="mapBtn" aria-pressed="false" aria-label="Map" title="Show or hide the map (M)">Map</button>
   <button id="panelBtn" aria-label="Controls and settings">Controls</button>
 </div>
 <pre id="status" aria-live="off">Loading</pre>
@@ -108,6 +151,11 @@
 <div id="stick" aria-label="Move"><div id="knob"></div></div>
 <div id="height"><button id="upBtn" aria-label="Climb">&#9650;</button><button id="downBtn" aria-label="Descend">&#9660;</button></div>
 <button id="jumpBtn" aria-label="Jump">Jump</button>
+<canvas id="map" role="button" aria-label="Map of where you are. Opens the large map"></canvas>
+<div id="mapTools" role="group" aria-label="Map zoom"><button id="mapIn" aria-label="Zoom in">+</button><button id="mapOut" aria-label="Zoom out">&minus;</button><button id="mapWhole" aria-label="Show the whole map">All</button></div>
+<ol id="mapLegend" aria-label="Landmarks on the map" hidden></ol>
+<div id="mapPick" role="status" hidden><span id="mapPickName"></span><button id="mapPickGo">Go</button><button id="mapPickClose" aria-label="Dismiss">&times;</button></div>
+<div id="credit">Map &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, ODbL. Elevation: USGS.</div>
 <div id="panel" role="dialog" aria-label="Controls and settings">
   <h2>Ponderosa</h2>
   <button id="continueBtn" hidden>Continue where you left off</button>
@@ -115,10 +163,12 @@
     <dt>W A S D</dt><dd>Walk. Shift runs</dd><dt>Mouse</dt><dd>Drag to look</dd><dt>Space</dt><dd>Jump</dd>
     <dt>F, E, Q</dt><dd>Fly, climb, descend</dd><dt>R</dt><dd>Back to the start</dd>
     <dt>G</dt><dd>Places: pick a landmark with a click or a number</dd><dt>T, Shift+T</dt><dd>Guided walk: next landmark or skip, stop</dd>
+    <dt>M</dt><dd>Show or hide the map. Shift+M or a click on it opens it large: scroll to zoom, drag to move, click a spot or a numbered landmark to go there, or press its number 1 to 9 (Esc closes it)</dd>
     <dt>B</dt><dd>Bookmarks: save this spot, and list them</dd><dt>L</dt><dd>A link to this spot, to share</dd><dt>1 to 4, [ ]</dt><dd>Time of day, an hour earlier or later</dd><dt>H, Tab</dt><dd>This panel, the status box</dd>
   </dl>
   <dl class="fingers">
     <dt>Left stick</dt><dd>Walk. Push it to the edge to run</dd><dt>Drag</dt><dd>Anywhere else to look around</dd>
+    <dt>Map</dt><dd>Show or hide the map. Tap it to open it large: pinch to zoom, drag to move, tap a landmark's number to see its name and Go, tap a spot to go there</dd>
     <dt>Jump, Fly</dt><dd>Jump; or fly, then use the arrows to climb and descend</dd>
   </dl>
   <div id="placesSection">

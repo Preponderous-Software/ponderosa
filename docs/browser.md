@@ -57,6 +57,16 @@ The browser build uses exactly that, so on-demand fetching already exists and is
 No Emscripten `fetch` API, asyncify or threads are needed, because the network work stays in JavaScript and the C++
 side never blocks. The browser's HTTP cache serves tiles a second time (and after a lost graphics context).
 
+## The map
+
+`M` shows or hides a minimap in the corner (kept in the browser): the land 3 km around the player, north up, with the
+landmarks and an arrow for the way the player faces. `Shift+M`, or a click or tap on it, opens the large map over the
+game: the whole area, with the landmarks as pins. Scroll or pinch to zoom, drag to move (the arrow keys, `=` and `-`, and
+`0` for the whole area do the same), and a click or tap goes there, or to a landmark's pin (its number key 1 to 9 as well).
+Esc or `M`, or Close map, goes back. The land is `overview.bin` (the same file the engine draws the far terrain from, read by
+the page) under the manifest's roads; a site without an overview shows the tiles and any roads. The Map button does the
+same on a phone, where the minimap sits under the status box on a narrow screen and the zoom buttons are on the large map.
+
 ## The city
 
 The same path plays the full city: only tiles near the player are requested, so no visit downloads the city. The city
