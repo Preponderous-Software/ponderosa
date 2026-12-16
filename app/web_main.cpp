@@ -335,13 +335,13 @@ EMSCRIPTEN_KEEPALIVE int pon_set_landmarks(const char* csv, int epsg) {
     return static_cast<int>(game->places.size());
 }
 
-// The landmarks in the order of the file, as JSON: [{"name":..., "kind":...}, ...].
+// The landmarks in the order of the file, as JSON: [{"name":..., "kind":..., "east":..., "north":...}, ...] (UTM metres, for the map).
 EMSCRIPTEN_KEEPALIVE const char* pon_places() {
     if (!game) return "[]";
     game->placesJson = "[";
     for (size_t i = 0; i < game->places.size(); ++i) {
         if (i) game->placesJson += ",";
-        game->placesJson += "{\"name\":\"" + jsonText(game->places[i].name) + "\",\"kind\":\"" + jsonText(game->places[i].kind) + "\"}";
+        game->placesJson += "{\"name\":\"" + jsonText(game->places[i].name) + "\",\"kind\":\"" + jsonText(game->places[i].kind) + "\",\"east\":" + std::to_string(std::llround(game->places[i].east * 10) / 10.0) + ",\"north\":" + std::to_string(std::llround(game->places[i].north * 10) / 10.0) + "}";
     }
     game->placesJson += "]";
     return game->placesJson.c_str();
