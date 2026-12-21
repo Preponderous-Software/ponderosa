@@ -19,17 +19,17 @@
 
 #include "big_map.h"
 #include "gamepad.h"
-#include "gamepad_sdl.h"
+#include "streetkit/app/gamepad_sdl.h"
 #include "landmarks.h"
 #include "places_walk.h"
 #include "ponderosa.h"
-#include "script.h"
+#include "streetkit/app/script.h"
 #include "settings.h"
 #include "start_map.h"
 #include "spot_panels.h"
 #include "street_index.h"
-#include "load_pacer.h"
-#include "tile_reader.h"
+#include "streetkit/app/load_pacer.h"
+#include "streetkit/app/tile_reader.h"
 #include "tile_stream.h"
 #include "streaming.h"
 #include "strata/strata.h"
@@ -1194,7 +1194,7 @@ int main(int argc, char** argv) {
     };
     // Everything kept between runs, as it stands: the view, where the player is, and the bookmarks.
     auto currentSettings = [&]() {
-        ponderosa::Settings now{flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, minimap};
+        ponderosa::Settings now{{flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook}, minimap};
         now.hasSpot = true;
         now.spotEast = static_cast<float>(origin.ix * static_cast<double>(manifest.tileSize) + walker.x - manifest.startEast);
         now.spotNorth = static_cast<float>((origin.iy + 1) * static_cast<double>(manifest.tileSize) - walker.z - manifest.startNorth);
@@ -1590,7 +1590,7 @@ int main(int argc, char** argv) {
                     say(invertLook ? "Mouse look inverted" : "Mouse look normal");
                 } else if (e.scancode == kBackspace) {
                     const bool undoing = undoSettings.open();
-                    if (!undoing) beforeReset = {flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook, minimap};
+                    if (!undoing) beforeReset = {{flySpeed, walkSpeed, stream.viewRadius(), sensitivity, fov, hud, invertLook}, minimap};
                     const ponderosa::Settings d = undoing ? beforeReset : ponderosa::Settings{};
                     if (undoing) undoSettings.close();
                     else undoSettings.arm();

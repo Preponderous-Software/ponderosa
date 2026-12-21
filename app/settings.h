@@ -9,26 +9,9 @@
 #include <vector>
 
 #include "ponderosa.h"
-#include "ui_scale.h"
+#include "streetkit/app/view_settings.h"
 
 namespace ponderosa {
-
-constexpr float kMinFlySpeed = 5.0f, kMaxFlySpeed = 800.0f;    // metres a second
-constexpr float kMinWalkSpeed = 0.7f, kMaxWalkSpeed = 14.0f;
-constexpr float kMinSensitivity = 0.03f, kMaxSensitivity = 0.6f;   // degrees a pixel of mouse movement
-constexpr float kMinFov = 40.0f, kMaxFov = 110.0f, kFovStep = 5.0f;  // vertical, in degrees
-constexpr float kSpeedNotch = 1.25f;                           // one wheel notch
-constexpr float kMinViewRadius = 200.0f, kMaxViewRadius = 1500.0f, kViewRadiusStep = 100.0f;  // 1500 m fits the tile budget
-
-// A notch multiplies, so it feels the same at a stroll as at full speed.
-inline float stepSpeed(float speed, int notches, float lowest, float highest) {
-    return std::clamp(speed * std::pow(kSpeedNotch, static_cast<float>(notches)), lowest, highest);
-}
-
-inline float stepViewRadius(float radius, int steps) {
-    const float snapped = std::round(radius / kViewRadiusStep) + static_cast<float>(steps);
-    return std::clamp(snapped * kViewRadiusStep, kMinViewRadius, kMaxViewRadius);
-}
 
 constexpr const char* kHelpText =
     "WASD       move\n"
@@ -74,15 +57,13 @@ inline int freeBookmarkNumber(const std::vector<Bookmark>& marks) {
 }
 
 // What is kept from one run to the next.
-struct Settings {
-    float flySpeed = 20, walkSpeed = 1.4f, viewRadius = 700, sensitivity = 0.15f, fov = 70;
-    bool panel = true, invertLook = false, minimap = true;
+struct Settings : ViewSettings {
+    bool minimap = true;
     // Where the last run ended: metres east and north of the map's start point, and the view. hasSpot is false for a
     // file that has none, and then the viewer starts where it always did.
     bool hasSpot = false, spotFlying = false;
     float spotEast = 0, spotNorth = 0, spotYaw = 40, spotPitch = 0, spotAltitude = 60;
     std::vector<Bookmark> bookmarks = {};  // in number order
-    float uiScale = 0;  // text and panel size: 0 follows the window, else 0.75 to 2
 };
 
 constexpr float kMaxSpotOffset = 200000.0f;  // metres: far past any map, so a typo cannot overflow later sums
@@ -102,44 +83,28 @@ inline int parseMarkName(const std::string& name, std::string& part) {
 // a hand-edited or older file cannot leave the viewer in a bad state.
 inline Settings parseSettings(const std::string& text) {
     Settings s;
-    std::istringstream lines(text);
-    std::string name;
-    float value;
     bool haveEast = false, haveNorth = false;
     struct Mark { bool east = false, north = false; Bookmark b; };
     Mark marks[kMaxBookmarks + 1];
-    while (lines >> name) {
-        if (!(lines >> value)) {
-            lines.clear();
-            lines.ignore(1000, '\n');
-            continue;
-        }
-        if (!std::isfinite(value)) continue;
-        if (name == "last_east") { s.spotEast = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); haveEast = true; continue; }
-        if (name == "last_north") { s.spotNorth = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); haveNorth = true; continue; }
+    readSettingValues(text, [&](const std::string& name, float value) {
+        if (applyViewSetting(s, name, value)) return;
+        if (name == "last_east") { s.spotEast = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); haveEast = true; return; }
+        if (name == "last_north") { s.spotNorth = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); haveNorth = true; return; }
         std::string part;
         if (const int n = parseMarkName(name, part)) {  // bookmarks: held like the last spot, and whole or not at all
             Mark& m = marks[n];
             m.b.number = n;
             if (part == "east") { m.b.east = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); m.east = true; }
             else if (part == "north") { m.b.north = std::clamp(value, -kMaxSpotOffset, kMaxSpotOffset); m.north = true; }
-            else if (part == "yaw") m.b.yaw = ponderosa::wrapDegrees(value);
-            continue;
+            else if (part == "yaw") m.b.yaw = wrapDegrees(value);
+            return;
         }
-        if (name == "fly_speed") s.flySpeed = std::clamp(value, kMinFlySpeed, kMaxFlySpeed);
-        else if (name == "walk_speed") s.walkSpeed = std::clamp(value, kMinWalkSpeed, kMaxWalkSpeed);
-        else if (name == "view_radius") s.viewRadius = std::clamp(value, kMinViewRadius, kMaxViewRadius);
-        else if (name == "sensitivity") s.sensitivity = std::clamp(value, kMinSensitivity, kMaxSensitivity);
-        else if (name == "fov") s.fov = std::clamp(value, kMinFov, kMaxFov);
-        else if (name == "panel") s.panel = value != 0;
-        else if (name == "invert_look") s.invertLook = value != 0;
-        else if (name == "minimap") s.minimap = value != 0;
-        else if (name == "ui_scale") s.uiScale = value <= 0 ? 0.0f : std::clamp(value, kMinUiScale, kMaxUiScale);
-        else if (name == "last_yaw") s.spotYaw = ponderosa::wrapDegrees(value);
+        if (name == "minimap") s.minimap = value != 0;
+        else if (name == "last_yaw") s.spotYaw = wrapDegrees(value);
         else if (name == "last_pitch") s.spotPitch = std::clamp(value, -89.0f, 89.0f);
         else if (name == "last_flying") s.spotFlying = value != 0;
         else if (name == "last_altitude") s.spotAltitude = std::clamp(value, 1.0f, 400.0f);
-    }
+    });
     s.hasSpot = haveEast && haveNorth;  // half a position is no position
     for (const Mark& m : marks) {
         if (m.east && m.north) s.bookmarks.push_back(m.b);
@@ -148,11 +113,9 @@ inline Settings parseSettings(const std::string& text) {
 }
 
 inline std::string formatSettings(const Settings& s) {
-    char text[440];
-    std::snprintf(text, sizeof text, "fly_speed %.2f\nwalk_speed %.2f\nview_radius %.0f\nsensitivity %.3f\nfov %.0f\npanel %d\ninvert_look %d\nminimap %d\nui_scale %.2f\n",
-                  static_cast<double>(s.flySpeed), static_cast<double>(s.walkSpeed), static_cast<double>(s.viewRadius),
-                  static_cast<double>(s.sensitivity), static_cast<double>(s.fov), s.panel ? 1 : 0, s.invertLook ? 1 : 0, s.minimap ? 1 : 0, static_cast<double>(s.uiScale));
-    std::string out = text;
+    char text[200];
+    std::string out = formatViewSettings(s);
+    out += s.minimap ? "minimap 1\n" : "minimap 0\n";
     if (s.hasSpot) {
         std::snprintf(text, sizeof text, "last_east %.1f\nlast_north %.1f\nlast_yaw %.1f\nlast_pitch %.1f\nlast_flying %d\nlast_altitude %.0f\n",
                       static_cast<double>(s.spotEast), static_cast<double>(s.spotNorth), static_cast<double>(s.spotYaw),
@@ -168,14 +131,6 @@ inline std::string formatSettings(const Settings& s) {
     return out;
 }
 
-// Seconds of movement a frame gets. Long enough to keep the speed honest at 4 frames a second, and short enough
-// that a stall loading tiles cannot throw the player across the map.
-inline float frameStep(float elapsed) { return std::min(elapsed, 0.25f); }
-
-inline float stepFov(float fov, int steps) {
-    return std::clamp(fov + static_cast<float>(steps) * kFovStep, kMinFov, kMaxFov);
-}
-
 // Keys 1 to 4 jump to a time of day. Fractions of the day: 0 is midnight and 0.5 noon.
 struct TimePreset {
     const char* name;
@@ -184,13 +139,6 @@ struct TimePreset {
 inline TimePreset timePreset(int key) {
     static const TimePreset presets[] = {{"Dawn", 0.27f}, {"Noon", 0.5f}, {"Dusk", 0.73f}, {"Night", 0.0f}};
     return presets[std::clamp(key, 1, 4) - 1];
-}
-
-// Yaw 0 faces north, 90 east.
-inline const char* compass(float yawDeg) {
-    static const char* const names[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-    const float turns = yawDeg / 45.0f + 0.5f;
-    return names[static_cast<int>(std::floor(turns)) & 7];
 }
 
 struct HudState {
