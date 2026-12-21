@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <string>
 
-#include "gamepad_sdl.h"
+#include "streetkit/app/gamepad_sdl.h"
 
 static int failures = 0;
 #define CHECK(c)                                                                \
@@ -17,7 +17,7 @@ static int failures = 0;
 
 int main() {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-    ponderosa::SdlPad pad;
+    streetkit::app::SdlPad pad;
     std::string note;
     pad.read(note);
     CHECK(note.empty());  // nothing plugged in
@@ -34,7 +34,7 @@ int main() {
     CHECK(stick != nullptr);
     SDL_UpdateGamepads();
 
-    ponderosa::PadState s = pad.read(note);
+    streetkit::app::PadState s = pad.read(note);
     CHECK(note == "Controller connected: Test Virtual Pad");
     SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFTX, 32767);
     SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_RIGHTY, -32768);
@@ -47,7 +47,7 @@ int main() {
     CHECK(note.empty());
     CHECK(std::fabs(s.leftX - 1) < 1e-3f && std::fabs(s.rightY + 1) < 1e-3f && s.leftY == 0);
     CHECK(s.rightTrigger > 0.99f && s.leftTrigger == 0);
-    CHECK((s.buttons & ponderosa::kPadA) && (s.buttons & ponderosa::kPadDown) && !(s.buttons & ponderosa::kPadB));
+    CHECK((s.buttons & streetkit::app::kPadA) && (s.buttons & streetkit::app::kPadDown) && !(s.buttons & streetkit::app::kPadB));
 
     SDL_CloseJoystick(stick);
     SDL_DetachVirtualJoystick(id);

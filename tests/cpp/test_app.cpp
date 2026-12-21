@@ -11,19 +11,19 @@
 #include <fstream>
 #include <sstream>
 #include "gamepad.h"
-#include "load_pacer.h"
+#include "streetkit/app/load_pacer.h"
 #include "big_map.h"
 #include "landmarks.h"
 #include "places_walk.h"
 #include "ponderosa.h"
-#include "script.h"
+#include "streetkit/app/script.h"
 #include "settings.h"
 #include "start_map.h"
 #include "spot_panels.h"
 #include "street_index.h"
 #include "streaming.h"
 #include "tile.h"
-#include "tile_reader.h"
+#include "streetkit/app/tile_reader.h"
 #include "ui_scale.h"
 #include "walker.h"
 
@@ -523,22 +523,6 @@ static void testWalking() {
             CHECK(4 * held.size() <= 240);  // four meshes a tile, under Strata's 256
         }
         CHECK(peak > 8 && far <= config.unloadRadius + 80);
-        {
-            ponderosa::LoadPacer p;
-            CHECK(p.due(false));  // the first load is not held back
-            p.loaded(5);
-            CHECK(!p.due(false) && p.due(true));  // rests after a load, unless there is no ground
-            p.tick(0.1f);
-            CHECK(!p.due(false));
-            p.tick(0.03f);
-            CHECK(p.due(false));
-            p.loaded(80);  // a heavy tile rests longer
-            CHECK(p.gap() > ponderosa::LoadPacer::kBaseGap + 0.1f);
-            p.tick(0.12f);
-            CHECK(!p.due(false));
-            CHECK(ponderosa::LoadPacer::gapAfter(1e6) == ponderosa::LoadPacer::kMaxGap);
-            CHECK(ponderosa::LoadPacer::gapAfter(-3) == ponderosa::LoadPacer::kBaseGap);
-        }
         CHECK(ponderosa::loadDue(0.2f, false) && !ponderosa::loadDue(0.01f, false) && ponderosa::loadDue(0.01f, true));
         float nearPlane, farPlane;
         ponderosa::clipPlanes(1.65f, nearPlane, farPlane);
@@ -814,68 +798,6 @@ void testPlacesWalk() {
     CHECK(panel.y + panel.h <= 720);
 }
 
-// A walk's tiles are read on a worker thread: Pending until the file is read, then handed over once. A blocking
-// ask reads on the spot, and a tile that cannot be read says why instead of staying Pending forever.
-static void testTileReader() {
-    const auto wait = [](ponderosa::TileReader& r, TileKey k, ponderosa::Tile& t, std::string* why) {
-        ponderosa::TileFetch got = ponderosa::TileFetch::Pending;
-        for (int i = 0; i < 2000 && got == ponderosa::TileFetch::Pending; ++i) {
-            got = r.fetch(k, t, why, false);
-            if (got == ponderosa::TileFetch::Pending) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-        return got;
-    };
-    ponderosa::Manifest none;
-    none.dir = "no-such-dir";
-    {
-        ponderosa::TileReader r(none);
-        ponderosa::Tile t;
-        std::string why;
-        CHECK(r.fetch({1, 2}, t, &why, true) == ponderosa::TileFetch::Failed && !why.empty());
-        why.clear();
-        CHECK(wait(r, {1, 2}, t, &why) == ponderosa::TileFetch::Failed && !why.empty());
-        CHECK(r.held() == 0 && r.queued() == 0);  // the answer was handed over once
-    }
-    ponderosa::Manifest m;
-    std::string err;
-    if (!ponderosa::loadManifest(std::string(PONDEROSA_SOURCE_DIR) + "/build/tiles", m, &err)) return;
-    ponderosa::TileReader r(m);
-    const TileKey k = m.tiles[5];
-    ponderosa::Tile blocking, later;
-    CHECK(r.fetch(k, blocking, &err, true) == ponderosa::TileFetch::Ready);
-    CHECK(r.fetch(k, later, &err, false) == ponderosa::TileFetch::Pending);  // asked, not here yet
-    CHECK(wait(r, k, later, &err) == ponderosa::TileFetch::Ready);
-    CHECK(later.key == k && later.heights == blocking.heights && later.meshes.size() == blocking.meshes.size());
-    CHECK(r.held() == 0);
-}
-
-static void testScript() {
-    std::vector<ponderosa::ScriptStep> steps;
-    std::string err;
-    CHECK(ponderosa::parseScript("# a comment\n0 key m\n  key shift+m  # same frame\n+30 expect panel bigmap\n2000ms click place 3\n  type linden st\n  click row 2\n"
-                           "130 click map 0.5 0.25\n130 click 10 20 1\ndump\n", steps, &err));
-    CHECK(steps.size() == 9);
-    CHECK(steps[0].frame == 0 && steps[1].frame == 0 && steps[1].verb == "key" && steps[1].args[0] == "shift+m");
-    CHECK(steps[2].frame == 30 && steps[2].line == 4);
-    CHECK(steps[3].frame == 120);  // 2000 ms at 60 a second
-    CHECK(steps[4].verb == "type" && steps[4].args.size() == 2 && steps[5].verb == "click" && steps[5].args[0] == "row");
-    CHECK(steps[8].verb == "dump" && steps[8].frame == 130);
-    for (const char* bad : {"key nonsense", "type", "click row", "click row x", "0 key", "10 key a\n5 key b", "frobnicate", "10", "click 1", "expect panel", "key a+zz"}) {
-        std::vector<ponderosa::ScriptStep> none;
-        CHECK(!ponderosa::parseScript(bad, none, &err));
-        CHECK(err.rfind("line ", 0) == 0);
-    }
-    CHECK(ponderosa::scancodeForName("a") == 4 && ponderosa::scancodeForName("Z") == 29 && ponderosa::scancodeForName("1") == 30 && ponderosa::scancodeForName("0") == 39);
-    CHECK(ponderosa::scancodeForName("slash") == 56 && ponderosa::scancodeForName("delete") == 76 && ponderosa::scancodeForName("shift") == 225 && ponderosa::scancodeForName("backspace") == 42 && ponderosa::scancodeForName("nope") == -1);
-    CHECK(ponderosa::expectHolds("12.0", {"12"}) && !ponderosa::expectHolds("12.5", {"12"}));
-    CHECK(ponderosa::expectHolds("Back at the start: R", {"Back", "at", "the", "start:", "R"}));
-    CHECK(ponderosa::expectHolds("Back at the start", {"~", "at", "the"}) && !ponderosa::expectHolds("Back", {"~", "at"}));
-    CHECK(ponderosa::expectHolds("Back at the start", {"!~", "Bookmark"}) && !ponderosa::expectHolds("Bookmark 1", {"!~", "Bookmark"}));
-    CHECK(ponderosa::expectHolds("3", {"!=", "4"}) && !ponderosa::expectHolds("4", {"!=", "4"}));
-    CHECK(ponderosa::expectHolds("5", {">", "4"}) && ponderosa::expectHolds("5", {"<", "6"}) && !ponderosa::expectHolds("x", {"<", "6"}));
-    CHECK(ponderosa::expectHolds("100.4", {"near", "100", "0.5"}) && !ponderosa::expectHolds("101", {"near", "100", "0.5"}));
-}
-
 static void testStartAlongStreet() {
     streetkit::Streets streets;
     double east = 100, north = 105;
@@ -894,65 +816,8 @@ static void testStartAlongStreet() {
     CHECK(std::fabs(yaw - 180) < 1e-3 && std::fabs(north - 390 + 20) < 1e-6);
 }
 
-static void testGamepad() {
+static void testPadKeys() {
     using namespace ponderosa;
-    // The dead zone: nothing inside it, and the speed starts from zero at its edge (no jump when the stick leaves it).
-    CHECK(shapeStick(0.15f, 0.1f).x == 0 && shapeStick(0.15f, 0.1f).y == 0);
-    CHECK(shapeStick(0.2f, 0).x == 0);
-    CHECK(shapeStick(0.21f, 0).x > 0 && shapeStick(0.21f, 0).x < 0.01f);
-    // Full deflection is full speed, in any direction, and a diagonal is never longer than 1 (a square gate's corner).
-    CHECK(std::fabs(shapeStick(1, 0).x - 1) < 1e-5f);
-    CHECK(std::fabs(shapeStick(0, -1).y + 1) < 1e-5f);
-    const Stick corner = shapeStick(1, 1);
-    CHECK(std::fabs(std::hypot(corner.x, corner.y) - 1) < 1e-5f);
-    // The direction survives the curve.
-    const Stick diagonal = shapeStick(0.6f, -0.6f);
-    CHECK(std::fabs(diagonal.x + diagonal.y) < 1e-6f && diagonal.x > 0);
-    // The curve is gentler than linear in the middle and rises with the stick.
-    CHECK(shapeStick(0.6f, 0).x < (0.6f - kStickDeadZone) / (1 - kStickDeadZone));
-    CHECK(shapeStick(0.5f, 0).x < shapeStick(0.7f, 0).x);
-    // Left stick up is ahead; right is right; a trigger or the stick click runs; A jumps; the shoulders climb and descend.
-    PadState s;
-    s.leftY = -1;
-    CHECK(padFrame(s, 0.15f, false).ahead > 0.99f);
-    s = {};
-    s.leftX = 0.8f;
-    CHECK(padFrame(s, 0.15f, false).right > 0.5f && padFrame(s, 0.15f, false).ahead == 0);
-    s = {};
-    CHECK(!padFrame(s, 0.15f, false).run);
-    s.rightTrigger = 0.9f;
-    CHECK(padFrame(s, 0.15f, false).run);
-    s = {};
-    s.buttons = kPadLeftStick | kPadA | kPadRightShoulder;
-    PadFrame f = padFrame(s, 0.15f, false);
-    CHECK(f.run && f.jump && f.climb && !f.descend);
-    // Look: right turns right, stick up looks up, invert flips the pitch only; the sensitivity setting scales both.
-    s = {};
-    s.rightX = 1, s.rightY = -1;
-    f = padFrame(s, 0.15f, false);
-    CHECK(f.yawRate > 90 && f.pitchRate > 50);
-    CHECK(padFrame(s, 0.15f, true).pitchRate < -50 && std::fabs(padFrame(s, 0.15f, true).yawRate - f.yawRate) < 1e-4f);
-    CHECK(std::fabs(padFrame(s, 0.30f, false).yawRate - 2 * f.yawRate) < 1e-3f);
-    // A menu reads the stick as the d-pad.
-    s = {};
-    s.leftY = 0.9f;
-    CHECK((menuButtons(s) & kPadDown) && !(menuButtons(s) & kPadUp));
-    s.leftY = 0.3f;
-    CHECK(menuButtons(s) == 0);
-    // A press is reported once; the d-pad repeats after a pause, other buttons do not.
-    PadEdges edges;
-    CHECK(edges.pressed(kPadA | kPadDown, 0.016f) == (kPadA | kPadDown));
-    CHECK(edges.pressed(kPadA | kPadDown, 0.016f) == 0);
-    uint32_t seen = 0;
-    int repeats = 0;
-    for (int i = 0; i < 90; ++i) {  // 1.5 s more
-        const uint32_t p = edges.pressed(kPadA | kPadDown, 1.0f / 60);
-        seen |= p;
-        repeats += (p & kPadDown) ? 1 : 0;
-    }
-    CHECK(!(seen & kPadA) && repeats >= 6 && repeats <= 11);
-    CHECK(edges.pressed(0, 0.016f) == 0);
-    CHECK(edges.pressed(kPadDown, 0.016f) == kPadDown);  // let go and press again: a fresh press
     // Which key a button is, on each screen.
     PadKey key;
     CHECK(padKeyFor(PadScreen::Places, kPadA, key) && key.scancode == kKeyEnter);
@@ -970,38 +835,17 @@ static void testGamepad() {
     CHECK(padKeyFor(PadScreen::BigMap, kPadBack, key) && key.scancode == kKeyEscape);
     CHECK(padKeyFor(PadScreen::BigMap, kPadLeft, key) && key.scancode == kKeyLeft);
     CHECK(padKeyFor(PadScreen::BigMap, kPadRightShoulder, key) && key.scancode == kKeyEquals);
-    // Script names.
-    CHECK(padButtonForName("a") == kPadA && padButtonForName("dpdown") == kPadDown && padButtonForName("nope") == 0);
-    PadState named;
-    CHECK(padAxisForName(named, "righty") == &named.rightY && padAxisForName(named, "nope") == nullptr);
-    std::vector<ScriptStep> steps;
-    std::string err;
-    CHECK(parseScript("5 pad axis leftx 0.8\npad button a\n+3 pad down rb\npad up rb\npad connect Pro Controller\npad disconnect\n", steps, &err) && steps.size() == 6);
-    for (const char* bad : {"pad axis leftx\n", "pad button zzz\n", "pad axis nothing 1\n", "pad\n", "pad axis leftx lots\n"}) {
-        std::vector<ScriptStep> none;
-        CHECK(!parseScript(bad, none, &err));
-    }
 }
 
 
 // The text size follows the window and the panels keep clear of each other and inside it, from a small window to 4K.
 static void testUiScale() {
-    CHECK(ponderosa::autoUiScale(1280, 720) == 1.0f && ponderosa::autoUiScale(640, 360) == ponderosa::kMinUiScale && ponderosa::autoUiScale(3840, 2160) == ponderosa::kMaxUiScale);
-    CHECK(ponderosa::autoUiScale(1920, 1080) == 1.5f && ponderosa::autoUiScale(400, 2000) == ponderosa::kMinUiScale);  // a tall, thin window follows its width
-    CHECK(ponderosa::uiScaleFor(0, 3840, 2160) == 2.0f && ponderosa::uiScaleFor(1.25f, 1280, 720) == 1.25f && ponderosa::uiScaleFor(9, 3840, 2160) == 2.0f && ponderosa::uiScaleFor(0.1f, 1280, 720) == ponderosa::kMinUiScale);
-    CHECK(ponderosa::uiScaleFor(2, 800, 600) == 1.25f && ponderosa::uiScaleFor(2, 640, 360) < 1 && ponderosa::uiScaleFor(2, 320, 480) == 0.5f);  // too large for the window: held to what fits
-    CHECK(ponderosa::uiMetrics(0.75f).glyph == 12 && ponderosa::uiMetrics(1).glyph == 16 && ponderosa::uiMetrics(2).glyph == 32 && ponderosa::uiMetrics(2).lineGap == 44);
     // The saved setting: 0 follows the window, anything else is held to the range, and it is written back.
     CHECK(ponderosa::parseSettings("").uiScale == 0 && ponderosa::parseSettings("ui_scale 1.5\n").uiScale == 1.5f && ponderosa::parseSettings("ui_scale 9\n").uiScale == 2.0f);
     CHECK(ponderosa::parseSettings("ui_scale 0.2\n").uiScale == ponderosa::kMinUiScale && ponderosa::parseSettings("ui_scale -1\n").uiScale == 0);
     ponderosa::Settings saved;
     saved.uiScale = 1.25f;
     CHECK(ponderosa::parseSettings(ponderosa::formatSettings(saved)).uiScale == 1.25f);
-
-    CHECK(ponderosa::fitText("abcdef", 6) == "abcdef" && ponderosa::fitText("abcdefg", 6) == "abcde~" && ponderosa::fitText("abc", 1) == "a");
-    const std::string wrapped = ponderosa::wrapText("Continuing where you left off. R goes to the usual start", 20);
-    CHECK(ponderosa::longestLine(wrapped) <= 20 && ponderosa::lineCount(wrapped) == 3 && ponderosa::wrapText("short", 20) == "short");
-    CHECK(ponderosa::longestLine(ponderosa::wrapText("aaaaaaaaaaaa", 5)) == 5);
 
     const int sizes[][2] = {{640, 360}, {800, 600}, {1024, 768}, {1280, 720}, {1920, 1080}, {3840, 2160}, {320, 480}};
     const char* pages[] = {ponderosa::kHelpText};
@@ -1072,9 +916,8 @@ static void testUiScale() {
 }
 
 int main() {
-    testGamepad();
+    testPadKeys();
     testUiScale();
-    testScript();
     testBigMap();
     testBigMapCamera();
     testLabelLayout();
@@ -1091,7 +934,6 @@ int main() {
     testStartMap();
     testWalking();
     testFiles();
-    testTileReader();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::puts("test_app: all checks passed");
     return failures ? 1 : 0;
