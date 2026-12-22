@@ -1,28 +1,35 @@
 # Ponderosa in the browser
 
-A first browser build: the same Strata engine (WebGL 2 backend and web kit) and streetkit stream as the desktop
-viewer, in a page with a canvas, keyboard and mouse look, touch controls for phones, and a status panel. It plays the small test-area tile
-set that `ponderosa build` makes (`build/tiles`), or, built locally, the whole Fort Collins city (see "The city" below).
+The Strata engine (WebGL 2 backend and web kit) and streetkit's streaming of tile format v2, in a page with a canvas,
+keyboard and mouse look, touch controls for phones, and a status panel. It plays the small test-area tile set that
+`ponderosa build` makes (`build/tiles`), or, built locally, the whole Fort Collins city (see "The city" below), as levels
+of detail: the whole city from the air, the street you stand on in full.
 
 ## Build and run locally
 
 ```sh
 export EMSDK=/root/emsdk EM_CONFIG=/root/emsdk/.emscripten EMSDK_PYTHON=$(uv python find)
 export PATH=$EMSDK/upstream/emscripten:$PATH        # emsdk 6.0.11, Strata's pin
-uv run ponderosa build                              # the test-area tiles
+uv run ponderosa build                              # the test-area tiles (format v1)
+uv run --extra zstd python tools/build_v2.py build/tiles build/tiles-v2 --streets data/test-streets.txt   # format v2
 emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
 cmake --build build-web -j4                         # ponderosa.js + ponderosa.wasm
-python3 tools/build_site.py build-web build/tiles web-site --streets data/test-streets.txt
+python3 tools/build_site.py build-web build/tiles-v2 web-site
 python3 -m http.server 8080 --directory web-site
 ```
 
-`tools/build_site.py` gzips each tile, copies the page and the web kit, and refuses a site that contains a source map
-or a build machine's path. `node web/smoke/smoke.cjs "http://127.0.0.1:8080/?quality=0&reach=250" out` plays it in
+`ponderosa build` still writes format v1 (one level of 500 m tiles); `tools/build_v2.py` turns that into streetkit's
+format v2 (see streetkit's `docs/TILES-v2.md`): a pyramid of levels of detail, every file zstd-compressed and named by its
+hash (`t/`, `m/`, `w/`, `manifest2.txt`), plus the three small side files the page reads (`map.txt`, `overview.bin`,
+`start-landmarks.csv`). `tools/build_site.py` copies that set as it is (no gzip over zstd), gzips the side files, copies the
+page and the web kit, and refuses a site that contains a source map or a build machine's path. v1 is kept as the build
+format only, because the desktop viewer still reads it and the v2 writer starts from it; the browser reads v2 only.
+`node web/smoke/smoke.cjs "http://127.0.0.1:8080/?quality=0&reach=250" out` plays it in
 headless Chromium (after `npm ci` in `web/smoke`): first frame, W to walk, a mouse drag to turn, F and E to fly, R to
 return, G for Places (the landmark list and travelling to one), T for the guided walk (start, skip, Shift+T to stop),
 bookmarks (save under a name or with B, go back on foot or in the air, delete, undo, and that they are kept in the browser),
 the last spot kept and offered as Continue on the next visit, and a shared link (made, followed, a bad one refused),
-the time-of-day keys and lamps, the settings and their persistence, and the status panel's text. Add `--phone`
+the time-of-day keys, the settings and their persistence, and the status panel's text. Add `--phone`
 for an iPhone 13 profile with real touch events: the stick, a second finger looking, Jump, Fly and the climb arrows,
 and that the controls fit at four phone sizes. The `Browser build` workflow runs the same steps on pull requests; it deploys
 nothing.
@@ -33,29 +40,40 @@ nothing.
 | --- | --- |
 | Engine entry (the `pon_*` exports) | `app/web_main.cpp`, built only under `EMSCRIPTEN` (`ponderosa-web` in `CMakeLists.txt`) |
 | Page, input, downloads | `web/index.html`, `web/page.js` |
+| Format v2 set | `tools/build_v2.py` |
 | Site assembly | `tools/build_site.py` |
 | Smoke test | `web/smoke/smoke.cjs` |
 
-The desktop `app/main.cpp` is untouched: the browser has its own small entry point, so the two do not share a
-`#ifdef` maze. Shared behaviour lives in streetkit (walker, stream, signs).
+The browser has its own small entry point, so the desktop `app/main.cpp` and it do not share a `#ifdef` maze. Shared
+behaviour lives in streetkit (walker, streams, sources, signs). The desktop viewer still streams format v1 (see "Not in
+this build").
 
 ## Tiles on demand (the city)
 
-streetkit's `Stream` does not read files itself. It is given a `TileSource`, a function from a tile key to
-`Ready`, `Pending` or `Failed`, and calls it for every tile inside the load radius each `update`. The desktop viewer's
-source reads `<dir>/<ix>_<iy>.tile`. A `Pending` answer is already a first-class result: the stream goes on drawing
-what it has and asks again next frame.
+streetkit's `StreamV2` draws what a `planLod` says the camera needs: the top tile of the pyramid first (the whole city,
+about 130 KB of zstd), then finer tiles as the camera comes near, a coarse tile staying drawn until its four children are
+in, so there are no holes. Each frame it fetches the subtree manifests and tiles the plan asks for through a `TileSource`,
+uploads one mesh at a time inside a time budget (3 ms here), and drops what the cut no longer needs. The walker's ground
+height comes from the finest tile loaded under it, and its walls from the level 0 tiles.
 
-The browser build uses exactly that, so on-demand fetching already exists and is what the page does today:
+The browser's source is streetkit's `HttpTileSource` over `EmscriptenFetchTransport`, which hands each request to the
+page's own `fetch`, so the browser's HTTP cache keeps the files (they are named by their hash and never change). That is
+less code than the page doing the downloads, as v1 did, and still needs no asyncify or threads: a request answers
+`Pending` until it is in.
 
-1. `fetchTile` in `web_main.cpp` returns `Ready` if the page has handed the tile over, otherwise it calls
-   `Module.onTileWanted(ix, iy)` once (an `EM_JS` hop) and returns `Pending`.
-2. `page.js` queues the request and `fetch`es `tiles/<ix>_<iy>.tile.gz` (three at a time, retries with back-off),
-   gunzips it with `DecompressionStream`, copies the bytes into the wasm heap and calls `pon_tile`.
-3. `pon_tile` parses the tile into a `Tile` held in a map; the next `fetchTile` for that key returns it `Ready`.
+1. `pon_start` creates the game; on the next frames `loadSet` asks for `manifest2.txt` (a few hundred bytes) and then the
+   world file (streets, signs, start), and starts the stream when both are in.
+2. The page reads `map.txt.gz` itself, for the minimap and the large map, and hands the engine its `tile` lines
+   (`pon_set_coverage`): which places have map under them, for Places, street search and travel.
+3. Until the first frame is shown the stream asks for the nearest tiles first (`LoadOrder::NearestFirst`): the start's own
+   street arrives in full, and the coarse ancestors whose children all arrive first are never fetched. The far view has
+   holes meanwhile, which the loading screen hides; from the first frame on the order is coarsest first, which never leaves a hole.
+4. Each frame `pon_step` tells the stream the camera and the lens; the stream does the rest. If the root manifest or the
+   world file cannot be had, the page says "The map did not download."
 
-No Emscripten `fetch` API, asyncify or threads are needed, because the network work stays in JavaScript and the C++
-side never blocks. The browser's HTTP cache serves tiles a second time (and after a lost graphics context).
+The page's view distance (`?reach=` and the settings panel) is the detail the stream refines to: 400 m is streetkit's
+default 16 px screen-space error, and a larger distance refines further (`setSseThreshold`, live). Every frame the
+page also tells the stream where the camera looks (`setLook`), so tiles out of sight stay coarse.
 
 ## The map
 
@@ -69,40 +87,45 @@ same on a phone, where the minimap sits under the status box on a narrow screen 
 
 ## The city
 
-The same path plays the full city: only tiles near the player are requested, so no visit downloads the city. The city
+The same path plays the full city: a visit downloads the top tile and the tiles under the view, never the city. The city
 site is built from the tiles `ponderosa build` writes for Fort Collins (`build/fort-collins`, read only) and served locally:
 
 ```sh
-python3 tools/build_site.py build-web build/fort-collins city-site      # no --streets: the manifest has its own
+uv run --extra zstd python tools/build_v2.py build/fort-collins build/fort-collins-v2    # 10 levels, about 450 MB
+python3 tools/build_site.py build-web build/fort-collins-v2 city-site
 python3 -m http.server 8080 --directory city-site
 node web/smoke/smoke.cjs "http://127.0.0.1:8080/?quality=0&reach=250" out --city   # add --phone for the iPhone profile
 ```
 
 What the city site has beyond the test area:
 
-- **Overview.** The manifest names `overview.bin` (5 MB, packed as `overview.bin.gz`). The page fetches it once, after
-  the first tiles, and hands it to `Stream::showOverview`: terrain beyond the loaded tiles, and flight over it.
-- **Street names and search.** The city manifest carries 3,197 named streets, so the page shows the street underfoot, and
-  the Controls panel has a street search (type "mountain", click a match) as the desktop's start screen does.
+- **Levels of detail.** Level 0 is the 500 m tile; each level above is twice as wide with the same bytes per tile
+  (terrain every other sample, boxes for far buildings, no windows, fewer trees). From the air the whole city is in view,
+  and the far plane is 9 km.
+- **Overview.** `overview.bin` (5 MB, packed as `overview.bin.gz`) is no longer the engine's far terrain (the top tiles are);
+  the page fetches it once, after the first frame, and colours the minimap and the large map with it.
+- **Street names and search.** The world file carries 3,197 named streets, so the page shows the street underfoot, and
+  the Controls panel has a street search (type "mountain", click a match).
 - **Places** from the tile set's own `start-landmarks.csv`, and the guided walk.
-- **Start:** Old Town, on Mountain Ave facing along it (the manifest's start). Places and street search travel anywhere.
-- **Memory.** A tile that is queued in the page but out of reach by the time its turn comes is not downloaded
-  (`pon_tile_wanted`), and a tile downloaded after the player left it is dropped, so a fast flight does not pile up
-  tiles nothing will draw. The stream unloads tiles beyond the view distance plus 200 m, and streetkit caps resident
-  tiles so Strata's 256-mesh limit holds. The view distance starts at 400 m on a computer and 250 m on a touch screen
-  (`?reach=` and the settings change it). The status box shows what is resident.
-- **Smoke `--city`** checks that the first frame needs only the tiles around the start, that the overview arrives, street search,
-  and a fast flight over 2.5 km (`CITY_METRES`, and `CITY_SECONDS` as its time limit) that streams tiles in and out: tiles are requested on demand only
-  (a quarter of the city at most), resident tiles and meshes stay under the caps, and the wasm heap stays bounded.
-  The city does not fit in CI (about 400 MB gzipped), so CI keeps to the small set and `--city` runs locally.
+- **Start:** Old Town, on Mountain Ave facing along it (the world file's start). Places and street search travel anywhere.
+- **Memory.** The stream holds the cut it draws plus a few tiles of margin, and keeps to Strata's 256 meshes by merging
+  the farthest tiles into coarser ones (`mesh_budget.h`). The status box shows what is resident.
+- **Smoke `--city`** checks that the first view downloads a few MB and requests only the tiles it needs, that the overview
+  arrives, street search, and a fast flight over 2.5 km (`CITY_METRES`, and `CITY_SECONDS` as its time limit): tiles are
+  requested on demand only, resident tiles and meshes stay under the caps, and the wasm heap stays bounded.
+  The city does not fit in CI (about 450 MB), so CI keeps to the small set and `--city` runs locally.
 
-Hosting is a separate decision: the site is about 400 MB of static files, each tile 0.4 MB gzipped on average. A tile can
-be large for a phone on a mobile connection; coarser browser tiles or range requests into one packed archive (a change to
-the tile writer) would cut it. Nothing here deploys or uploads the site.
+Measured on a local server in headless Chromium with a software renderer (`?quality=0&reach=250`, 960 x 540): the first view of
+the city (the start on foot) is 23 tiles, 33 requests and 11.4 MB of tiles and subtrees (13.3 MB with the page's side files)
+and is on screen after 34 to 84 s (software GL on a shared core: the downloads are a small part); a 2.5 km flight over the
+city fetches 74 tiles (25.2 MB), holds at most 31 tiles and 144 meshes, and the wasm heap stays at 96 MB. The test
+area is on screen after 2.5 s. Headless software rendering runs at about 1 frame a second, so frame rates are not
+comparable with a GPU.
 
-- `build_site.py` gzips every tile (about a third of the raw size) and `tiles/manifest.txt` (tile list, hashes, streets) is fetched first;
-  it is 1.5 MB, so the host should compress it.
-- The load radius is what bounds the memory: `?reach=<metres>` sets it, and Strata's `?quality=` sets the tier.
+Hosting is a separate decision: the site is about 450 MB of static files. Serve `t/`, `m/` and `w/` with
+`Cache-Control: public, max-age=31536000, immutable` and `manifest2.txt` with `max-age=60`, and do not compress them again
+(streetkit's `docs/TILES-v2.md`, Serving). A rebuild uploads only the files whose names are new, then `manifest2.txt`.
+Nothing here deploys or uploads the site.
 
 ## Page features
 
@@ -116,21 +139,20 @@ the tile writer) would cut it. Nothing here deploys or uploads the site.
 - **Places (G) and the guided walk (T):** G lists the landmarks from `tiles/start-landmarks.csv` (a number key, 1 to 9 and
   0 for the tenth, or a click, travels to one); T starts the guided walk (nearest landmark first), T again skips to the
   next one, Shift+T stops it. A site without the landmarks file has neither. The same list and buttons are in the Controls panel.
-- **Time of day:** 1 to 4 (Dawn, Noon, Dusk, Night), `[` and `]` for half an hour, and buttons in the Controls panel (H)
-  for an hour. Lamps light at night through streetkit's `NightView`, and a checkbox in the panel turns them off.
+- **Time of day:** 1 to 4 (Dawn, Noon, Dusk, Night), `[` and `]` for half an hour, and buttons in the Controls panel (H). Dusk (20:15): the lamps coming on, with an ambient lift so the ground is not black
+  for an hour. Lamps and lit windows come on at night (streetkit's `NightView`, with `StreamV2`'s night meshes for the nearest tiles), and a checkbox in the panel turns the lamps off.
 - **Settings** (view distance, look sensitivity, invert, lamps, status box, panel) are kept in the browser's
   `localStorage`; the view distance is 100 to 1,200 m (400 m by default), changed in steps of 50 in the panel.
   `?reach=` overrides it for one visit.
-- **When a tile does not download:** each tile is tried three times, then again after 5 s, 10 s, 20 s ... up to a minute,
-  with the note "Part of the map did not download. Trying again." If the map cannot be fetched at all before the first
-  frame (the first tiles still failing after a few rounds), the page says "The map did not download." and links to the project instead of showing an empty view.
-  A browser without `DecompressionStream` (Safari before 16.4) gets "This browser is too old to open the map."
+- **When the map does not download:** if the root manifest, the world file or `map.txt.gz` cannot be had, the page says
+  "The map did not download." and links to the project instead of showing an empty view. A tile that fails is asked for
+  again after 120, 240 and 480 frames (2, 4 and 8 s at 60 fps), then given up on (`failed` in the status). A browser without `DecompressionStream`
+  (Safari before 16.4), which the side files need, gets "This browser is too old to open the map."
 
 ## Not in this build
 
-The corner and large maps and the start screen are desktop-only for now (street search and bookmarks are in the Controls panel). Old Town
-Walk's `web/page.js` has working versions of them on the same engine calls, and is the model for adding them.
-
+- **The desktop viewer** (`app/main.cpp`) reads format v1 through streetkit's `Stream`. Moving it to `StreamV2` means
+  replacing its overview start screen, lamps and benchmark paths together with the stream, and is not done.
 ## Bookmarks
 
 The Bookmarks section of the Controls panel (and **B**, which saves without opening it) keeps up to 20 spots in this browser's

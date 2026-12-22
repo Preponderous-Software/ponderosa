@@ -34,6 +34,7 @@ jobs:
         run: |
           uv run --python 3.12 ponderosa verify
           uv run --python 3.12 ponderosa build
+          uv run --python 3.12 --extra zstd python tools/build_v2.py build/tiles build/tiles-v2 --streets data/test-streets.txt
 
       - name: Build for the browser
         run: |
@@ -42,7 +43,7 @@ jobs:
           cmake --build build-web -j "$(nproc)"
 
       - name: Assemble the site (fails on a source map or a build path)
-        run: uv run --python 3.12 python tools/build_site.py build-web build/tiles web-site --streets data/test-streets.txt
+        run: uv run --python 3.12 python tools/build_site.py build-web build/tiles-v2 web-site
 
       - uses: actions/setup-node@v4
         with:

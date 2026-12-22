@@ -23,6 +23,8 @@
 #include "street_index.h"
 #include "streaming.h"
 #include "tile.h"
+#include "label_declutter.h"
+#include "trees_near.h"
 #include "streetkit/app/tile_reader.h"
 #include "ui_scale.h"
 #include "walker.h"
@@ -915,7 +917,45 @@ static void testUiScale() {
     CHECK(ponderosa::minimapSize(3840, 2160, 2) == 440 && ponderosa::minimapSize(640, 360, 0.75f) == 90);
 }
 
+// StreamV2 hands over every tree of the tiles it draws; only those within reach go to the frame.
+static void testTreesNear() {
+    auto tree = [](float x, float z) {
+        StrataRenderItem item{};
+        item.position[0] = x;
+        item.position[2] = z;
+        return item;
+    };
+    const std::vector<StrataRenderItem> trees = {tree(10, 0), tree(0, -299), tree(3000, 0), tree(-200, 200)};
+    std::vector<StrataRenderItem> near;
+    ponderosa::appendTreesNear(trees, 0, 0, 300, near);
+    CHECK(near.size() == 3);                                      // (10, 0), (0, -299) and (-200, 200), 283 m away
+    ponderosa::appendTreesNear(trees, 0, 0, 100, near);
+    CHECK(near.size() == 4);                                      // appends: only (10, 0) is within 100 m
+    near.clear();
+    ponderosa::appendTreesNear(trees, 2900, 0, 300, near);
+    CHECK(near.size() == 1 && near[0].position[0] == 3000.0f);
+}
+
+// From the air the signs of a district pile up: keep the nearest of each name, drop what lands on a kept label, and drop junctions up high.
+static void testLabelDeclutter() {
+    ponderosa::LabelView v{{0, 100, 0}, {0, -1, 0.001f}, 70, 960, 540, 200, 16};
+    const float n = std::hypot(v.forward[1], v.forward[2]);
+    v.forward[1] /= n; v.forward[2] /= n;
+    const std::vector<ponderosa::LabelAt> labels = {
+        {{0, 0, 10}, "LAPORTE AVE"}, {{0, 0, 10.2f}, "N COLLEGE AVE"},   // on top of one another
+        {{50, 0, 10}, "LAPORTE AVE"},                                      // the same name again
+        {{-40, 0, 10}, "PINE ST / WALNUT ST"},                             // a junction, up at 200 m
+        {{-40, 0, 12}, "MAPLE ST"}, {{0, 200, 0}, "BEHIND ST"}};
+    auto kept = ponderosa::visibleLabels(labels, v);
+    CHECK(kept.size() == 2 && kept[0] == 0 && kept[1] == 4);          // LAPORTE, MAPLE; not the overlap, the repeat, the junction or the one behind
+    v.above = 50;
+    kept = ponderosa::visibleLabels(labels, v);
+    CHECK(std::find(kept.begin(), kept.end(), size_t(3)) != kept.end());   // junctions show low down
+}
+
 int main() {
+    testTreesNear();
+    testLabelDeclutter();
     testPadKeys();
     testUiScale();
     testBigMap();

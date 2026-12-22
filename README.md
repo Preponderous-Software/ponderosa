@@ -10,7 +10,8 @@ anywhere. It needs a graphics card with OpenGL 4.5. Prefer the browser? [Old Tow
 Walk](https://old-town-walk.play.danielstephenson.dev) is a smaller walk through Old Town that runs in one, with touch
 controls.
 
-The city loads in 500 m tiles as you walk or fly, over a coarse overview of the whole city. The repository also holds
+The city loads as you walk or fly, in levels of detail (streetkit's tile format v2): the whole city is in view from the
+air, and the street you stand on is in full. The browser build plays it that way (see [docs/browser.md](docs/browser.md)). The repository also holds
 a small sample, 2 km by 2 km of Old Town, which is what the tests build. The same tile format is meant to carry a
 county and then the state. It is rendered with [Strata](https://github.com/Preponderous-Software/strata).
 
