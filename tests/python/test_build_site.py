@@ -26,7 +26,7 @@ def fixture(tmp: Path, root: bool = True):
     (tiles / "t" / "ab" / ("ab" * 16 + ".tile")).write_bytes(TILE)
     if root:
         (tiles / "manifest2.txt").write_text("streetkit-manifest 2\n")
-    (tiles / "map.txt").write_text("tile_size 500\ntile 0 0\n")
+    (tiles / "map.txt").write_bytes(b"tile_size 500\ntile 0 0\n")
     (tiles / "overview.bin").write_bytes(b"far terrain" * 100)
     (tiles / "start-landmarks.csv").write_text("name,lat,lon,kind,source\n")
     return build, tiles

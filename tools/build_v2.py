@@ -48,7 +48,7 @@ def write(tiles: Path, out: Path, streets: Path | None, convert) -> None:
         source = with_streets(tiles, streets, Path(scratch))
         manifest = (source / "manifest.txt").read_text()
         convert(source, out, "zstd")
-    (out / "map.txt").write_text(map_text(manifest))
+    (out / "map.txt").write_text(map_text(manifest), newline="\n")   # the same bytes on Windows
     named = re.search(r"^overview\s+(\S+)", manifest, re.M)
     if named:
         overview = tiles / named.group(1)
