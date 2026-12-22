@@ -2,7 +2,7 @@
    (one gzipped file each, on demand, so a city is never fetched whole), and feeds it keys and mouse movement. */
 (() => {
   "use strict";
-  const MOUSE_DEG = 0.15, TOUCH_DEG = 0.3, KEY_DEG = 90, MAX_MOUSE_STEP = 300, CONCURRENT = 3, RETRIES = 3, RETRY_MS = 5000, STARTUP_ROUNDS = 2;
+  const MOUSE_DEG = 0.15, TOUCH_DEG = 0.3, KEY_DEG = 90, MAX_MOUSE_STEP = 300;
   const $ = (id) => document.getElementById(id);
   const canvas = $("view"), statusEl = $("status"), noteEl = $("note");
   const search = new URLSearchParams(location.search);
@@ -26,60 +26,22 @@
   const reachParam = parseFloat(search.get("reach")) || 0;
   let radius = reachParam ? clamp(reachParam, VIEW) : settings.view;
 
-  let mod = null, kit = null, shown = false, failed = false, tilesIn = 0, skipped = 0, hasStreets = false, downloading = 0, noteUntil = 0;
-  const queue = [], held = new Set(), missing = new Map();
+  let mod = null, kit = null, shown = false, failed = false, hasStreets = false, noteUntil = 0;
+  const held = new Set();
   let dyaw = 0, dpitch = 0, flying = false;
   const move = {ahead: 0, right: 0, run: false}, lift = {up: false, down: false};
   // The walk's midsummer afternoon, in Mountain Daylight Time (UTC-6): seconds since 1970.
   let sunTime = Date.UTC(2026, 6, 15, 21, 0) / 1000, latitude = 40.5877;
   const TIMES = [{name: "Dawn", minutes: 5 * 60 + 45}, {name: "Noon", minutes: 12 * 60}, {name: "Dusk", minutes: 20 * 60 + 15}, {name: "Night", minutes: 23 * 60}];
 
-  /* ---------------------------------------------------------- tiles */
+  /* ---------------------------------------------------------- downloads */
+  // The map's tiles come from the engine, which fetches them itself (tile format v2, zstd, through the browser's own fetch).
+  // The page downloads only the small side files: map.txt for the maps, the overview, the landmarks.
   async function unpack(buffer) {
     const b = new Uint8Array(buffer);
     if (b.length < 2 || b[0] !== 0x1f || b[1] !== 0x8b) return b;  // something on the way already unpacked it
     const stream = new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"));
     return new Uint8Array(await new Response(stream).arrayBuffer());
-  }
-
-  async function download(ix, iy) {
-    for (let attempt = 0; attempt < RETRIES; attempt++) {
-      try {
-        const r = await fetch(`tiles/${ix}_${iy}.tile.gz`);
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        const bytes = await unpack(await r.arrayBuffer());
-        const at = mod._malloc(bytes.length);
-        mod.HEAPU8.set(bytes, at);
-        const ok = mod._pon_tile(ix, iy, at, bytes.length);
-        mod._free(at);
-        if (ok) { tilesIn++; return true; }
-      } catch (e) {
-        console.warn(`tile ${ix} ${iy}: ${e.message}`);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
-    }
-    return false;
-  }
-
-  function pump() {
-    while (downloading < CONCURRENT && queue.length) {
-      const [ix, iy] = queue.shift();
-      if (!mod._pon_tile_wanted(ix, iy)) { skipped++; continue; }  // the player has moved on while it waited: never download it
-      downloading++;
-      download(ix, iy).then((ok) => { if (!ok) retryLater(ix, iy); }).finally(() => { downloading--; });
-    }
-  }
-
-  // A tile that never arrives is an invisible wall, so keep asking, less often the longer it goes on.
-  function retryLater(ix, iy) {
-    const key = `${ix}_${iy}`, tries = missing.get(key) || 0;
-    missing.set(key, tries + 1);
-    if (!shown && tries >= STARTUP_ROUNDS) {
-      if (!failed) { failed = true; StrataLoader.fallback("network", "The map did not download."); }
-      return;
-    }
-    note("Part of the map did not download. Trying again.");
-    setTimeout(() => { queue.push([ix, iy]); pump(); }, Math.min(RETRY_MS * 2 ** tries, 60000));
   }
 
   /* ---------------------------------------------------------- input */
@@ -970,11 +932,12 @@
       const f = mod.HEAPF32, i = at >> 2, c = kit.cam;
       c.yaw = f[i]; c.pitch = f[i + 1]; c.dist = f[i + 2]; c.tx = f[i + 3]; c.ty = f[i + 4]; c.tz = f[i + 5];
     }
-    pump();
     if (noteEl.style.display === "block" && performance.now() > noteUntil) noteEl.style.display = "none";
     if (shown) { showStatus(); keepSpot(); showMap(dt); }
     else {
-      StrataLoader.progress(0.5 + 0.5 * Math.min(tilesIn / 4, 1), `${tilesIn} map tiles`);
+      if (!failed && mod._pon_failed()) { failed = true; StrataLoader.fallback("network", "The map did not download."); }
+      const loaded = status().loads || 0;
+      StrataLoader.progress(0.5 + 0.5 * Math.min(loaded / 4, 1), `${loaded} map tiles`);
       if (status().ready) { shown = true; StrataLoader.done(); showStatus(); afterFirstFrame(); }
     }
   }
@@ -987,14 +950,9 @@
       if (!r.ok) throw new Error("HTTP " + r.status);
       const bytes = await unpack(await r.arrayBuffer());
       overviewTimes.fetchMs = performance.now() - began;
-      const at = mod._malloc(bytes.length);
-      mod.HEAPU8.set(bytes, at);
-      const ok = mod._pon_overview(at, bytes.length);
-      mod._free(at);
-      if (!ok) throw new Error("not an overview");
       try { const t = performance.now(); ground = readGround(bytes); overviewTimes.mapMs = performance.now() - t; overviewTimes.bytes = bytes.length; mapDrawn = ""; if (shown) drawMap(true); } catch (e) { console.warn("map: " + e.message); }  // the map keeps its tiles and roads
     } catch (e) {
-      console.warn("overview: " + e.message);  // only the far view is lost
+      console.warn("overview: " + e.message);  // only the maps lose their land
     }
   }
 
@@ -1033,14 +991,13 @@
       script: "ponderosa.js", factory: "createPonderosa", wasm: "ponderosa.wasm", bytes: __WASM_BYTES__,
       title: "Ponderosa", poster: "poster.png", fallback: {href: "https://github.com/Preponderous-Software/ponderosa", text: "About Ponderosa"}, onFallback: offerRetry,
     });
-    // Tiles are gzip. Safari before 16.4 has no DecompressionStream, so every tile would fail.
+    // The side files are gzip. Safari before 16.4 has no DecompressionStream, so none of them could be read.
     if (typeof DecompressionStream === "undefined") {
       throw Object.assign(new Error("This browser is too old to open the map."), {code: "old-browser"});
     }
-    mod.onTileWanted = (ix, iy) => { queue.push([ix, iy]); };
-    const answer = await fetch("tiles/manifest.txt").catch(() => ({ok: false}));
+    const answer = await fetch("tiles/map.txt.gz").catch(() => ({ok: false}));
     if (!answer.ok) throw Object.assign(new Error("The map did not download."), {code: "network"});
-    const manifest = await answer.text();
+    const manifest = new TextDecoder().decode(await unpack(await answer.arrayBuffer()));
     land = readLand(manifest);
     applyMapSetting();
     wireMap();
@@ -1056,9 +1013,10 @@
       onRestore: () => note("Reloading the map."),
     });
     kit.setSun(sunTime, latitude, -105.08);  // a midsummer afternoon, local time
+    // ?reach=<metres> sets how fine the map loads this visit, and ?quality= sets the tier: a software renderer needs both.
+    const started = mod._pon_start(radius);
     const text = mod.stringToNewUTF8(manifest);
-    // ?reach=<metres> narrows how far the map loads this visit, and ?quality= sets the tier: a software renderer needs both.
-    const started = mod._pon_start(text, radius);
+    mod._pon_set_coverage(text);
     mod._free(text);
     if (!started) throw Object.assign(new Error("The map could not be read."), {code: "engine"});
     mod._pon_set_lamps(settings.lamps ? 1 : 0);
@@ -1066,15 +1024,14 @@
     showBookmarks();
     hasStreets = /^street\s/m.test(manifest);
     $("streetSection").classList.toggle("has", hasStreets);
-    // The overview is the far terrain and the start map, and a city has one: fetched once, off the critical path.
-    const overviewName = (/^overview\s+(\S+)/m.exec(manifest) || [])[1];
-    if (overviewName) loadOverview(overviewName);
+    // The overview colours the maps, and a city has one: fetched once, off the critical path.
+    loadOverview("overview.bin");
     // The landmarks are optional: a site without the file has no Places panel and no walk.
     try {
       const csv = await fetch("tiles/start-landmarks.csv").then((r) => (r.ok ? r.text() : ""));
       if (csv && epsg) buildPlaces(csv, epsg);
     } catch (_) { /* no landmarks */ }
-    window.ponderosa = {status, overviewTimes, mapPanTo: (east, north) => { if (mapCam) { mapCam.east = east; mapCam.north = north; mapCam.fitted = false; drawMap(false); } }, map: () => ({big: mapBig(), shown: document.body.classList.contains("map-on"), ground: !!ground, pins: places.length, picked, roads: land ? land.roads.length : 0, cam: mapCam && {...mapCam}}), mapPlaces: () => places.map((p) => ({...p})), mapNumbered: () => { const f = mapCam && sizeMap(); return f ? [...pinLayout(mapCam, f.width, f.height, mapBig()).numbered] : []; }, skipped: () => skipped, tilesIn: () => tilesIn, heap: () => mod.HEAPU8.length, kit, settings, night: () => JSON.parse(mod.UTF8ToString(mod._pon_night()))};
+    window.ponderosa = {status, overviewTimes, travel: (e, n, yaw, pitch, mode, height) => mod._pon_travel(e, n, yaw, pitch, mode, height), mapPanTo: (east, north) => { if (mapCam) { mapCam.east = east; mapCam.north = north; mapCam.fitted = false; drawMap(false); } }, map: () => ({big: mapBig(), shown: document.body.classList.contains("map-on"), ground: !!ground, pins: places.length, picked, roads: land ? land.roads.length : 0, cam: mapCam && {...mapCam}}), mapPlaces: () => places.map((p) => ({...p})), mapNumbered: () => { const f = mapCam && sizeMap(); return f ? [...pinLayout(mapCam, f.width, f.height, mapBig()).numbered] : []; }, heap: () => mod.HEAPU8.length, kit, settings, night: () => JSON.parse(mod.UTF8ToString(mod._pon_night()))};
     kit.start();
   }
 

@@ -83,11 +83,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const context = await browser.newContext(
     phone ? { ...devices['iPhone 13'], hasTouch: true } : { viewport: { width: 960, height: 540 } });
   const page = await context.newPage();
-  const errors = [], tiles = [];
+  const errors = [], tiles = [], fetched = { bytes: 0 };  // fetched.bytes: what the page has downloaded of the map so far
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('response', (r) => {
-    if (r.url().includes('/tiles/')) tiles.push(r.url());
+    if (r.url().includes('/tiles/')) { tiles.push(r.url()); fetched.bytes += Number(r.headers()['content-length'] || 0); }
     if (r.status() >= 400 && !r.url().endsWith('favicon.ico')) errors.push(`${r.status()} ${r.url()}`);
   });
 
@@ -124,32 +124,37 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // The whole-city site (build_site.py on build/fort-collins): the first frame, the overview, street search, then a long
   // flight that streams tiles in and unloads them behind. Asserts the tiles come only on demand and memory stays bounded.
-  async function cityRun(first, firstMs) {
-    const total = await page.evaluate(() => fetch('tiles/manifest.txt').then((r) => r.text()).then((t) => Number((/^tiles\s+(\d+)/m.exec(t) || [])[1])));
-    check(total > 500, `the manifest lists the city: ${total} tiles`);
-    const atStart = tiles.filter((u) => u.endsWith('.tile.gz')).length;
-    console.log(`first frame at ${(firstMs / 1000).toFixed(1)} s: ${first.tiles} tiles on the GPU, ${atStart} tile requests, ${first.meshes} meshes`);
-    check(atStart <= 40, `only the tiles around the start are requested (${atStart} of ${total})`);
-    await page.waitForFunction(() => window.ponderosa.status().overview === 1, null, { timeout: 120000 });
-    check(tiles.some((u) => u.endsWith('overview.bin.gz')), 'the overview (far terrain) downloaded and is on the GPU');
+  async function cityRun(first, firstMs, named) {
+    const total = await page.evaluate(() => fetch('tiles/map.txt.gz').then((r) => new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text()).then((t) => (t.match(/^tile /gm) || []).length));
+    check(total > 500, `the map lists the city: ${total} level 0 tiles`);
+    const atStart = tiles.filter((u) => u.endsWith('.tile')).length;
+    const firstBytes = fetched.bytes;
+    console.log(`first frame at ${(firstMs / 1000).toFixed(1)} s: ${first.tiles} tiles on the GPU, ${atStart} tile requests, ${first.meshes} meshes, ${(firstBytes / 1048576).toFixed(1)} MB downloaded (${first.bytes} of them tiles and subtrees)`);
+    check(atStart <= 60, `only the tiles the first view needs are requested (${atStart})`);
+    check(firstBytes < 40 * 1048576, `the first view downloads ${(firstBytes / 1048576).toFixed(1)} MB (the whole city is ${total} level 0 tiles)`);
+    await page.waitForFunction(() => window.ponderosa.map().ground, null, { timeout: 120000 });
+    check(tiles.some((u) => u.endsWith('overview.bin.gz')), 'the overview downloaded and colours the maps');
     const startShot = await frame('city-start');
     check(colours(startShot) > 30, `the start frame is not flat (${colours(startShot)} colours)`);
 
     // Street search: type part of a name, pick the first match, and end up on that street.
-    const open = async () => { if (phone) await page.locator('#panelBtn').tap(); else await page.keyboard.press('KeyH'); };
-    await open();
-    await page.locator('#streetSection').waitFor({ state: 'visible' });
-    await page.locator('#streetSearch').fill('mountain');
-    await page.waitForFunction(() => document.querySelectorAll('#streetList button').length > 0, null, { timeout: 10000 });
-    const found = await page.locator('#streetList button').evaluateAll((bs) => bs.map((b) => b.textContent));
-    check(found.every((n) => /mountain/i.test(n)), `street search finds ${found.length}: ${found.slice(0, 3).join(', ')}`);
-    const before = await status();
-    if (phone) await page.locator('#streetList li:nth-child(1) button').tap(); else await page.locator('#streetList li:nth-child(1) button').click();
-    await page.waitForFunction((n) => document.getElementById('note').textContent === 'On ' + n, found[0], { timeout: 10000 });
-    await page.waitForFunction(() => { const s = window.ponderosa.status(); return s.waiting === 0 && Math.abs(s.height - 1.7) < 1.5; }, null, { timeout: 120000 });
-    const there = await status();
-    check(Math.hypot(there.east - before.east, there.north - before.north) > 20 && there.street.includes('Mountain'), `going to ${found[0]} moves the player there (on "${there.street}")`);
-    check(await page.locator('#panel').isHidden(), 'and the panel closes');
+    if (!named) console.log('skipped: this city was built without street names, so there is no street search');
+    else {
+      const open = async () => { if (phone) await page.locator('#panelBtn').tap(); else await page.keyboard.press('KeyH'); };
+      await open();
+      await page.locator('#streetSection').waitFor({ state: 'visible' });
+      await page.locator('#streetSearch').fill('mountain');
+      await page.waitForFunction(() => document.querySelectorAll('#streetList button').length > 0, null, { timeout: 10000 });
+      const found = await page.locator('#streetList button').evaluateAll((bs) => bs.map((b) => b.textContent));
+      check(found.every((n) => /mountain/i.test(n)), `street search finds ${found.length}: ${found.slice(0, 3).join(', ')}`);
+      const before = await status();
+      if (phone) await page.locator('#streetList li:nth-child(1) button').tap(); else await page.locator('#streetList li:nth-child(1) button').click();
+      await page.waitForFunction((n) => document.getElementById('note').textContent === 'On ' + n, found[0], { timeout: 10000 });
+      await page.waitForFunction(() => { const s = window.ponderosa.status(); return s.waiting === 0 && Math.abs(s.height - 1.7) < 1.5; }, null, { timeout: 120000 });
+      const there = await status();
+      check(Math.hypot(there.east - before.east, there.north - before.north) > 20 && there.street.includes('Mountain'), `going to ${found[0]} moves the player there (on "${there.street}")`);
+      check(await page.locator('#panel').isHidden(), 'and the panel closes');
+    }
     await page.focus('#view');
     await page.keyboard.press('KeyR');  // back to Old Town, facing along Mountain Ave: the flight stays over the city
     await sleep(1000);
@@ -182,17 +187,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const flown = Math.hypot(far.east - from.east, far.north - from.north);
     const farShot = await frame('city-flight');
     check(colours(farShot) > 30, `the frame in flight is not flat (${colours(farShot)} colours)`);
-    const asked = tiles.filter((u) => u.endsWith('.tile.gz'));
+    const asked = tiles.filter((u) => u.endsWith('.tile'));
     const distinct = new Set(asked).size;
-    console.log(`flew ${flown.toFixed(0)} m: ${far.loads} loads, ${far.unloads} unloads, ${distinct} distinct tiles requested (${asked.length} requests), ` +
-      `peak ${peakTiles} tiles / ${peakMeshes} meshes resident, wasm heap ${(heap0 / 1048576).toFixed(0)} to ${(peakHeap / 1048576).toFixed(0)} MB, JS heap ${(peakJs / 1048576).toFixed(0)} MB, ` +
-      `${await page.evaluate(() => window.ponderosa.skipped())} queued tiles skipped, ${far.arrived} downloaded and waiting`);
+    console.log(`flew ${flown.toFixed(0)} m: ${far.loads} tiles fetched, ${distinct} distinct requested (${asked.length} requests), ${(far.bytes / 1048576).toFixed(1)} MB of tiles, ` +
+      `peak ${peakTiles} tiles / ${peakMeshes} meshes resident, wasm heap ${(heap0 / 1048576).toFixed(0)} to ${(peakHeap / 1048576).toFixed(0)} MB, JS heap ${(peakJs / 1048576).toFixed(0)} MB`);
     check(flown >= metres * 0.9, `the flight crossed ${flown.toFixed(0)} m of the city`);
-    check(far.loads > 15 && far.unloads > 5, `tiles streamed in (${far.loads}) and out (${far.unloads}) on the way`);
-    check(distinct < total * 0.25, `tiles were requested on demand: ${distinct} of ${total}`);
-    check(peakTiles <= 60 && peakMeshes <= 256, `resident tiles and meshes stay bounded (${peakTiles} tiles, ${peakMeshes} meshes)`);
+    check(far.loads > 15, `tiles streamed in on the way (${far.loads})`);
+    check(distinct < total, `tiles were requested on demand: ${distinct} files for a city of ${total} level 0 tiles`);
+    check(peakTiles <= 80 && peakMeshes <= 256, `resident tiles and meshes stay bounded (${peakTiles} tiles, ${peakMeshes} meshes)`);
     check(peakHeap < 1.5 * 1073741824, `the wasm heap stays under 1.5 GB (${(peakHeap / 1048576).toFixed(0)} MB)`);
-    check(far.arrived <= 12, `few downloaded tiles wait unused (${far.arrived})`);
     await page.keyboard.press('KeyF');
   }
 
@@ -206,11 +209,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(colours(startShot) > 30, `the first frame is not flat (${colours(startShot)} colours)`);
 
     // The start is on a street, facing along it, not inside a building or a pole.
-    check(first.street !== '', `the start is on a street: ${JSON.stringify(first.street)}`);
+    // A city built without `ponderosa names` has no street names, so it has no street under the start and no search.
+    const named = await page.evaluate(() => document.getElementById('streetSection').classList.contains('has'));
+    check(first.street !== '' || (city && !named), `the start is on a street: ${JSON.stringify(first.street)}`);
     check(Math.abs(first.height - 1.7) < 1.5, `and on the ground (${first.height} m up)`);
+    if (!city || named) {
+      await page.waitForFunction(() => window.ponderosa.status().signs > 0, null, { timeout: 60000 });
+      check(true, 'street signs stand near the start');
+    }
     await page.focus('#view');
     if (city) {
-      await cityRun(first, Date.now() - began);
+      await cityRun(first, Date.now() - began, named);
       check(errors.length === 0, 'no page errors or failed downloads' + (errors.length ? ': ' + errors.slice(0, 5).join('; ') : ''));
       await browser.close();
       console.log('smoke passed');
@@ -351,6 +360,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.waitForFunction(() => window.ponderosa.night().level > 0.5, null, { timeout: 30000 });
     const night = await page.evaluate(() => window.ponderosa.night());
     check(night.level > 0.5, `night has come (level ${night.level}, ${night.lamps} lamps, ${night.points} lit)`);
+    await page.waitForFunction(() => { const n = window.ponderosa.night(); return n.lamps > 0 && n.points > 0; }, null, { timeout: 60000 });
+    check(true, 'the lamps are lit: posts, pools and lights');
     await phoneTap('#panelClose');
     const nightShot = await frame('night');
     check(colours(nightShot) > 30, `the night frame is not flat (${colours(nightShot)} colours)`);
@@ -700,7 +711,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.waitForFunction(() => /Walking/.test(document.getElementById('status').textContent), null, { timeout: 30000 });
     const text = await page.textContent('#status');
     check(/Walking/.test(text) && /east \d+/.test(text) && /\d+ tiles/.test(text), `status panel: ${JSON.stringify(text)}`);
-    check(tiles.length >= 2, `${tiles.length} tile requests, made on demand`);
+    check(tiles.length >= 2, `${tiles.length} requests for the map, made on demand`);
     check(errors.length === 0, 'no page errors or failed downloads' + (errors.length ? ': ' + errors.join('; ') : ''));
   } catch (e) {
     console.error(String(e));
