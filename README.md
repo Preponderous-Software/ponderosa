@@ -26,6 +26,24 @@ county and then the state. It is rendered with [Strata](https://github.com/Prepo
 
 *Rendered by the real viewer from a citywide build. Map data © OpenStreetMap contributors (ODbL); elevation and lidar courtesy of the USGS.*
 
+## In the browser
+
+The whole city also plays in a browser, built locally (see [docs/browser.md](docs/browser.md#the-city)); it is not hosted
+anywhere yet.
+
+![The browser build from 150 m over Old Town: College Avenue running north past shops and offices to the river and beyond](docs/images/web-city-air.jpg)
+
+| | |
+|---|---|
+| ![On foot in Old Town at noon, looking down a tree-lined College Avenue, with a street name sign](docs/images/web-city-street.jpg) | ![An Old Town street at night: a street lamp's pool of light and lit windows](docs/images/web-city-night.jpg) |
+
+| | |
+|---|---|
+| ![On a phone, flying over Old Town with the minimap, a movement stick and a Jump button](docs/images/web-city-phone.jpg) | ![On a phone, the large map of the whole city with numbered landmarks](docs/images/web-city-phone-map.jpg) |
+
+*Screenshots of a local build in headless Chromium with a software renderer. Map data © OpenStreetMap contributors
+(ODbL); elevation and lidar courtesy of the USGS.*
+
 ## Start screen
 
 Each launch opens on a map of the whole city, drawn from the overview, with the landmarks pinned on it and a red cross
