@@ -1,14 +1,12 @@
 """Assembles the site the browser plays, and refuses one that names the machine it was built on.
 
-  python tools/build_site.py <build-web> <tiles> <out> [--streets FILE]
+  python tools/build_site.py <build-web> <v2 set> <out>
 
-The city (build/fort-collins) is built the same way, with no --streets: its manifest names its streets and its overview,
-and both go into the site. Only the tiles near the player are ever downloaded, so the site is large (about 400 MB) but a visit is not.
-
-The tiles go up gzipped, at level 9, and the page unpacks them, so they stay small on any host and
-nothing has to compress them on the way. `--streets` appends a file of `street`, `road` and `sign` lines to the manifest
-(data/test-streets.txt names the streets of the small test area, which `ponderosa build` leaves unnamed). It uses only the
-standard library.
+<v2 set> is what tools/build_v2.py wrote: streetkit's tile format v2 (manifest2.txt, t/, m/, w/) and the side files the
+maps and Places read. The tiles go up as they are: they are zstd already, and a gzip over them would only cost time. The
+page reads only the root manifest, the subtrees it needs and the tiles the view needs, so a visit downloads a few MB of a
+site that is about 450 MB for the whole city. The small side files (map.txt, overview.bin) are gzipped, and the page
+unpacks them. Uses only the standard library.
 """
 
 from __future__ import annotations
@@ -36,20 +34,32 @@ def strata_source(build: Path) -> Path:
     return build / "_deps" / "strata-src"
 
 
+def copy_set(tiles: Path, out: Path) -> None:
+    """The v2 set as it is, except that the side files the page reads whole are gzipped."""
+    out.mkdir()
+    for entry in sorted(tiles.iterdir()):
+        if entry.name in ("map.txt", "overview.bin"):
+            (out / (entry.name + ".gz")).write_bytes(gzipped(entry.read_bytes()))
+        elif entry.is_dir():
+            shutil.copytree(entry, out / entry.name)
+        else:
+            shutil.copy(entry, out / entry.name)
+
+
 def main(argv: list[str]) -> int:
-    streets = None
-    if len(argv) == 6 and argv[4] == "--streets":
-        streets, argv = Path(argv[5]), argv[:4]
     if len(argv) != 4:
         print(__doc__, file=sys.stderr)
         return 2
     build, tiles, site = Path(argv[1]), Path(argv[2]), Path(argv[3])
+    if not (tiles / "manifest2.txt").is_file():
+        print(f"{tiles} has no manifest2.txt: run tools/build_v2.py first", file=sys.stderr)
+        return 1
     kit = strata_source(build) / "web" / "kit"
     # Built beside the site and moved into place only once it passes, so a refused build is never left to serve.
     out = site.with_name(site.name + ".part")
     if out.exists():
         shutil.rmtree(out)
-    (out / "tiles").mkdir(parents=True)
+    out.mkdir(parents=True)
     shutil.copy(ROOT / "web" / "index.html", out / "index.html")
     wasm = (build / "ponderosa.wasm").read_bytes()
     page = (ROOT / "web" / "page.js").read_text().replace("__WASM_BYTES__", str(len(wasm)))
@@ -59,29 +69,7 @@ def main(argv: list[str]) -> int:
     for name in ("strata-kit.js", "strata-loader.js"):
         shutil.copy(kit / name, out / name)
     shutil.copy(ROOT / "docs" / "images" / "street.png", out / "poster.png")
-    manifest = (tiles / "manifest.txt").read_text()
-    if streets:
-        manifest = manifest.rstrip("\n") + "\n" + streets.read_text()
-    (out / "tiles" / "manifest.txt").write_text(manifest)
-    # The Places panel (G) and the guided walk (T): the tile set's own landmark list when it has one, else the repository's.
-    landmarks = tiles / "start-landmarks.csv"
-    shutil.copy(landmarks if landmarks.is_file() else ROOT / "data" / "start-landmarks.csv", out / "tiles" / "start-landmarks.csv")
-    # The overview (far terrain, the start map) when the manifest names one: a city has it, the small test area does not.
-    named = re.search(r"^overview\s+(\S+)", manifest, re.M)
-    if named:
-        overview = tiles / named.group(1)
-        if not overview.is_file():
-            print(f"the manifest names {named.group(1)}, which is not in {tiles}", file=sys.stderr)
-            shutil.rmtree(out)
-            return 1
-        (out / "tiles" / (overview.name + ".gz")).write_bytes(gzipped(overview.read_bytes()))
-    raw = packed = 0
-    for tile in sorted(tiles.glob("*.tile")):
-        data = tile.read_bytes()
-        small = gzipped(data)
-        (out / "tiles" / (tile.name + ".gz")).write_bytes(small)
-        raw += len(data)
-        packed += len(small)
+    copy_set(tiles, out / "tiles")
 
     bad = []
     for path in sorted(out.rglob("*")):
@@ -101,7 +89,8 @@ def main(argv: list[str]) -> int:
     out = out.rename(site)
     engine = len(gzipped(wasm)) + len(gzipped((out / "ponderosa.js").read_bytes()))
     shell = sum(len(gzipped((out / n).read_bytes())) for n in ("index.html", "page.js", "strata-kit.js", "strata-loader.js"))
-    print(f"tiles: {raw} bytes, {packed} gzipped")
+    served = list((out / "tiles").rglob("*.tile"))
+    print(f"tiles: {len(served)} files, {sum(f.stat().st_size for f in served)} bytes as served (zstd, not gzipped again)")
     print(f"engine: {len(wasm)} byte wasm, {engine} gzipped with its glue; page and kit {shell} gzipped")
     print(f"site: {sum(p.stat().st_size for p in out.rglob('*') if p.is_file())} bytes in {sum(1 for p in out.rglob('*') if p.is_file())} files")
     return 0

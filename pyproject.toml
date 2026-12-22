@@ -3,10 +3,11 @@ name = "ponderosa"
 version = "0.4.0"
 description = "Open map and elevation data as streamed 3D tiles, rendered with Strata"
 requires-python = ">=3.12,<3.13"
-dependencies = ["streetkit @ git+https://github.com/Preponderous-Software/streetkit@647efb1ba14a1c26388b7673cc3c60a1ae345f08"]
+dependencies = ["streetkit @ git+https://github.com/Preponderous-Software/streetkit@d245c265977895f639b162797f2c886f093c1391"]
 
 [project.optional-dependencies]
-city = ["streetkit[city] @ git+https://github.com/Preponderous-Software/streetkit@647efb1ba14a1c26388b7673cc3c60a1ae345f08"]
+zstd = ["streetkit[zstd] @ git+https://github.com/Preponderous-Software/streetkit@d245c265977895f639b162797f2c886f093c1391"]   # only to write format v2 tiles (tools/build_v2.py)
+city = ["streetkit[city] @ git+https://github.com/Preponderous-Software/streetkit@d245c265977895f639b162797f2c886f093c1391"]
 
 [project.scripts]
 ponderosa = "streetkit.cli:main"
